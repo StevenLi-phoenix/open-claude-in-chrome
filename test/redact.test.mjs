@@ -1,4 +1,4 @@
-// extension/redact.js is the official redaction code, de-minified. These checks pin the
+// extension/official/redact.js is the official redaction code, de-minified. These checks pin the
 // behaviour this project relies on, so a refresh from a newer official build that changes
 // it shows up here.
 //

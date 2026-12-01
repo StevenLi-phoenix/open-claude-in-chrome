@@ -55,17 +55,16 @@ Execute these steps in order:
 
 ## Stub Tools (call them — they should return gracefully)
 28. Call `gif_creator` with action `"start_recording"` on TAB_1.
-29. Call `shortcuts_list` on TAB_1.
-30. Call `shortcuts_execute` on TAB_1 with command `"test"`.
-31. Call `switch_browser`.
+29. Call `switch_browser`.
 
-## Plan + Upload
-32. Call `update_plan` with domains `["reddit.com", "news.ycombinator.com"]` and approach `["Testing browser automation", "Validating all tools", "Checking parity with Claude in Chrome"]`.
-33. Call `upload_image` on TAB_1 with the imageId from your first screenshot (step 6), using ref from step 9.
+## Batch + Upload
+30. Call `browser_batch` with these actions in one call: `navigate` TAB_1 to `https://example.com`, then `javascript_tool` on TAB_1 with action `"javascript_exec"` and text `"document.title"`, then `computer` with action `screenshot` on TAB_1. The reply should have one `[name] output` line per action, with the screenshot interleaved.
+31. Call `browser_batch` with a first action that fails (for example `javascript_tool` with text `"throw new Error('x')"`) and a second `navigate` action. The reply should name `actions[0]` as the failure, and the second action must not run.
+32. Call `upload_image` on TAB_1 with the imageId from your first screenshot (step 6), using ref from step 9.
 
 ## Validation
 
-Now produce a final report. List every one of the 18 tools below and whether you successfully called it during this test. Use this exact format:
+Now produce a final report. List every one of the 16 tools below and whether you successfully called it during this test. Use this exact format:
 
 ```
 INTEGRATION TEST RESULTS
@@ -83,11 +82,9 @@ INTEGRATION TEST RESULTS
 11. read_network_requests    : [PASS/FAIL] — step(s) used
 12. read_page                : [PASS/FAIL] — step(s) used
 13. resize_window            : [PASS/FAIL] — step(s) used
-14. shortcuts_list           : [PASS/FAIL] — step(s) used
-15. shortcuts_execute        : [PASS/FAIL] — step(s) used
-16. switch_browser           : [PASS/FAIL] — step(s) used
-17. update_plan              : [PASS/FAIL] — step(s) used
-18. upload_image             : [PASS/FAIL] — step(s) used
+14. switch_browser           : [PASS/FAIL] — step(s) used
+15. browser_batch            : [PASS/FAIL] — step(s) used
+16. upload_image             : [PASS/FAIL] — step(s) used
 
 Computer actions exercised:
 - screenshot: [PASS/FAIL]
@@ -104,7 +101,7 @@ Computer actions exercised:
 - left_click_drag: [PASS/FAIL]
 - zoom: [PASS/FAIL]
 
-OVERALL: [PASS if all 18 tools called / FAIL if any missed]
+OVERALL: [PASS if all 16 tools called / FAIL if any missed]
 ```
 
 Mark a tool as PASS only if you actually called it and received a response (even if the response was "not implemented" for stub tools). Mark it as FAIL if you skipped it or encountered an error that prevented the call.
