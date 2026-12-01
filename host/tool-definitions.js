@@ -70,6 +70,12 @@ export const TOOLS = [
         .optional()
         .describe(
           "Tab ID to navigate. Must be a tab in the current group. If omitted for URL navigation when calling navigate standalone, tabs_context_mcp{createIfEmpty:true} is called for you. Required for url:\"back\"/\"forward\" and for navigate (and other tools that act on a page) inside browser_batch."
+        ),
+      force: z
+        .boolean()
+        .optional()
+        .describe(
+          'If the page shows a "Leave site?" dialog because of unsaved changes, discard those changes and navigate anyway. Defaults to false: navigation is blocked and an error is returned so you can decide first.'
         )
     }
   },

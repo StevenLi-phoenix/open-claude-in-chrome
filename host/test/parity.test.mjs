@@ -37,6 +37,8 @@ const DIVERGENCES = {
   "file_upload.paths.description": "same reason as file_upload.description",
   "get_page_text.max_chars":
     "the official extension accepts it and its truncation note tells the model to pass it, but the CLI schema omits it",
+  "navigate.force":
+    "the official extension accepts it and its \"Leave site?\" error tells the model to pass it, but the CLI schema omits it",
   "javascript_tool.action.const":
     "the only accepted value is also enforced by the schema"
 };
