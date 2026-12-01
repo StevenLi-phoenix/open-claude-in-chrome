@@ -34,3 +34,57 @@ export function rename(text, table) {
   }
   return text;
 }
+
+/** Like `rename`, but a table entry that matches nothing is an error: the official build changed. */
+export function renameChecked(text, table) {
+  for (const from of Object.keys(table)) {
+    const escaped = from.replace(/\$/g, "\\$");
+    if (!new RegExp(`(?<![\\w$.])${escaped}(?![\\w$])(?!\\s*:(?!:))`).test(text))
+      throw new Error(`rename: "${from}" does not occur; the official build changed`);
+  }
+  return rename(text, table);
+}
+
+/** Replace one exact snippet; throws unless it occurs exactly `count` times. */
+export function replaceExact(text, from, to, count = 1) {
+  const parts = text.split(from);
+  if (parts.length - 1 !== count)
+    throw new Error(`replaceExact: expected ${count} x ${JSON.stringify(from.slice(0, 60))}, found ${parts.length - 1}`);
+  return parts.join(to);
+}
+
+/** Lines of `lines` starting at the first match of `start`. */
+export function sliceFrom(lines, start) {
+  const from = lines.findIndex((line) => start.test(line));
+  if (from === -1) throw new Error(`anchor not found: ${start}`);
+  return lines.slice(from);
+}
+
+/** Remove the lines from the first match of `start` up to (not including) the next match of `end`. */
+export function dropBetween(text, start, end) {
+  const lines = text.split("\n");
+  const from = lines.findIndex((line) => start.test(line));
+  if (from === -1) throw new Error(`dropBetween: start not found: ${start}`);
+  const to = lines.findIndex((line, i) => i > from && end.test(line));
+  if (to === -1) throw new Error(`dropBetween: end not found: ${end}`);
+  return [...lines.slice(0, from), ...lines.slice(to)].join("\n");
+}
+
+/** Remove exactly the given consecutive lines (compared trimmed). */
+export function dropLines(text, ...wanted) {
+  const lines = text.split("\n");
+  const at = lines.findIndex((_, i) => wanted.every((w, k) => lines[i + k]?.trim() === w));
+  if (at === -1) throw new Error(`dropLines: not found: ${wanted[0]}`);
+  lines.splice(at, wanted.length);
+  return lines.join("\n");
+}
+
+/** Text of an object-literal member such as `execute: async (e, t) => {...},` at `indent`. */
+export function member(lines, startRe, indent) {
+  const from = lines.findIndex((line) => startRe.test(line));
+  if (from === -1) throw new Error(`member start not found: ${startRe}`);
+  const close = `${" ".repeat(indent)}},`;
+  const to = lines.findIndex((line, i) => i > from && line === close);
+  if (to === -1) throw new Error(`member end not found after ${startRe}`);
+  return lines.slice(from, to + 1).join("\n");
+}

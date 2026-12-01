@@ -4,7 +4,7 @@
 //
 //   node test/redact.test.mjs
 
-import { redactUrl, redactTitle, redactText } from "../extension/redact.js";
+import { redactUrl, redactTitle, redactText } from "../extension/official/redact.js";
 
 let fail = 0;
 const eq = (got, want, label) => {
