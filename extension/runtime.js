@@ -14,4 +14,8 @@ export const host = {
   isInGroup: null,
   // async () => number[]                          tab ids of the MCP tab group
   groupTabIds: null,
+  // async (createIfEmpty) => void                 make sure the MCP tab group exists
+  ensureTabGroup: null,
+  // () => number | null                           chrome tab group id of the MCP group
+  getTabGroupId: null,
 };

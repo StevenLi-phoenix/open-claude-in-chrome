@@ -99,11 +99,11 @@ function results(service) {
   text = dropBetween(text, /^function fM\(/, /^function bM\(/);
   text = replaceExact(text, "fM(", "(", 5);
   const gf = between(service, /^function Gf\(/, /^function Wf\(/);
-  text = renameChecked(`${text}\n${gf}`, { pM: "imageBlock", gM: "batchItemLine", bM: "resultContent", dh: "redactTitle", ch: "redactUrl" });
+  text = renameChecked(`${text}\n${gf}`, { pM: "imageBlock", gM: "batchItemLine", bM: "resultContent", Gf: "escapeJson", dh: "redactTitle", ch: "redactUrl" });
   return `${GENERATED("capture.mjs", "How a tool result becomes the content blocks the caller receives.")}import { redactUrl, redactTitle } from "./redact.js";
 
 ${text}
-export { resultContent };
+export { resultContent, escapeJson };
 `;
 }
 

@@ -88,3 +88,11 @@ export function member(lines, startRe, indent) {
   if (to === -1) throw new Error(`member end not found after ${startRe}`);
   return lines.slice(from, to + 1).join("\n");
 }
+
+/** Replace the one match of a regular expression; throws unless there is exactly one. */
+export function replaceRe(text, re, to) {
+  const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
+  const hits = text.match(g)?.length ?? 0;
+  if (hits !== 1) throw new Error(`replaceRe: expected 1 match of ${re}, found ${hits}`);
+  return text.replace(re, to);
+}

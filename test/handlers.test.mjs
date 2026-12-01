@@ -2,6 +2,11 @@
 // running the SHIPPED handler bodies against a mocked chrome.* API. Covers the
 // logic a browser test would cover, minus the browser.
 import { extractMethod, extractFunction, compile } from "./_extract.mjs";
+// #28's tab creation is the official tab tool now (extension/official/tabs.js); everything
+// else in this file still runs the shipped handler bodies out of background.js.
+const { host } = await import("../extension/runtime.js");
+const { runOfficialTool } = await import("../extension/tool-adapter.js");
+const { tabs_create_mcp: officialTabsCreate } = await import("../extension/official/tabs.js");
 let fail=0; const ok=(c,m)=>{console.log((c?"  PASS ":"  FAIL ")+m); if(!c)fail++;};
 
 const api = [];              // every chrome.* call, in order
@@ -16,7 +21,8 @@ function mkChrome(state) {
       update: async (id, o) => { rec("tabs.update", {id,...o}); const t=state.tabs.find(t=>t.id===id); if(t&&o.active!==undefined)t.active=o.active; return t; }
     },
     windows: { update: async (id,o)=>{ rec("windows.update", {id,...o}); state.focusedWin = o.focused ? id : state.focusedWin; } },
-    tabGroups: { update: async ()=>{}, get: async ()=>({id:state.groupId,title:"MCP"}) },
+    tabGroups: { update: async ()=>{}, get: async ()=>({id:state.groupId,title:"MCP",windowId:7}) },
+    debugger: { onEvent: { addListener(){} } },
     storage: {
       local: { get: async()=>({}), set: async(v)=>{rec("storage.local.set", Object.keys(v)); Object.assign(state.local,v);} },
       session: { get: async()=>({}), set: async(v)=>{rec("storage.session.set", Object.keys(v)); Object.assign(state.session,v);} }
@@ -46,20 +52,22 @@ let primedWith = null;
 const human = (speed, seed) => { primedWith = { speed, seed }; humanSessionSeed = (typeof seed === "number" ? seed : null); return humanSession; };
 
 const src = [
-  ...["tabs_create_mcp","set_tab_focus","get_config","set_config"].map(
+  ...["set_tab_focus","get_config","set_config"].map(
     (m) => `const H_${m} = { ${extractMethod(m)} };`),
   extractFunction("effectiveConfig"),
   extractFunction("writeConfig")
 ].join("\n\n");
 const mk = new Function("chrome","tabGroupId","tabGroupTabs","isInGroup","ensureTabGroup","formatTabContext",
   "CONFIG_KEY","TAB_CONFIG_KEY","CONFIG_SCHEMA","configState","configHydrated","humanSession","humanSessionSeed","human",
-  src + "; return { H_tabs_create_mcp, H_set_tab_focus, H_get_config, H_set_config, effectiveConfig, writeConfig };");
+  src + "; return { H_set_tab_focus, H_get_config, H_set_config, effectiveConfig, writeConfig };");
 const H = mk(globalThis.chrome, tabGroupId, tabGroupTabs, isInGroup, ensureTabGroup, formatTabContext,
   CONFIG_KEY, TAB_CONFIG_KEY, CONFIG_SCHEMA, configState, configHydrated, humanSession, humanSessionSeed, human);
 
 console.log("== #28: creating a tab must not select it or steal focus ==");
 api.length=0;
-await H.H_tabs_create_mcp.tabs_create_mcp({});
+host.cdp = async () => ({}); host.isInGroup = isInGroup; host.groupTabIds = async () => state.tabs.map(t=>t.id);
+host.ensureTabGroup = ensureTabGroup; host.getTabGroupId = () => state.groupId;
+await runOfficialTool(officialTabsCreate, {});
 const create = api.find(c=>c.name==="tabs.create");
 ok(create && create.arg.active===false, `tabs.create called with active:false (got ${JSON.stringify(create&&create.arg)})`);
 ok(create && create.arg.windowId===7, "new tab created in the MCP group's OWN window, not the operator's focused window");

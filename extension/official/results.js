@@ -32,7 +32,7 @@ function resultContent(e, t) {
       n.push(
         (function (e) {
           const t = e.executedOnTabId ? `\n- Executed on tabId: ${e.executedOnTabId}` : "",
-            n = (e) => Gf(JSON.stringify(e));
+            n = (e) => escapeJson(JSON.stringify(e));
           return {
             type: "text",
             text: `\n\nTab Context:${t}\n- Available tabs:\n${e.availableTabs.map((e) => `  • tabId ${e.id}: ${n(redactTitle(e.title, e.url))} (${n(redactUrl(e.url))})`).join("\n")}`,
@@ -43,7 +43,7 @@ function resultContent(e, t) {
     n.length > 0 ? n : ""
   );
 }
-function Gf(e) {
+function escapeJson(e) {
   return e
     .replace(/</g, "\\u003c")
     .replace(/>/g, "\\u003e")
@@ -51,4 +51,4 @@ function Gf(e) {
     .replace(/\u2029/g, "\\u2029")
     .replace(/\u0085/g, "\\u0085");
 }
-export { resultContent };
+export { resultContent, escapeJson };

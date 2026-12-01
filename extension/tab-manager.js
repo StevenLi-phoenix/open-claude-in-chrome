@@ -11,6 +11,22 @@ class TabManager extends TabManagerBase {
     return contextTabId === tabId || (await host.isInGroup(contextTabId));
   }
 
+  async initialize() {}
+
+  // The official class returns the group's tabs, creating a window and group on request.
+  // The group itself is owned by background.js (ensureTabGroup), which creates it focused:false
+  // so it never steals the operator's focus; the official window opens focused.
+  async getOrCreateMcpTabContext({ createIfEmpty = false } = {}) {
+    await host.ensureTabGroup(createIfEmpty);
+    const tabGroupId = host.getTabGroupId();
+    if (tabGroupId === null) return undefined;
+    const tabs = (await chrome.tabs.query({ groupId: tabGroupId }))
+      .filter((tab) => tab.id !== undefined)
+      .map((tab) => ({ id: tab.id, title: tab.title || "", url: tab.url || "" }));
+    if (tabs.length === 0) return undefined;
+    return { currentTabId: tabs[0].id, availableTabs: tabs, tabCount: tabs.length, tabGroupId };
+  }
+
   async getValidTabIds(tabId) {
     try {
       const ids = await host.groupTabIds();
