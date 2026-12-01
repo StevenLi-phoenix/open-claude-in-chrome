@@ -1,10 +1,14 @@
-// The 25 open-claude-in-chrome tool definitions, extracted as data so both
-// the standard stdio MCP server (host/mcp-server.js) and the codemode +
-// hybrid servers can register them without duplicating the schemas.
+// The open-claude-in-chrome tool definitions, extracted as data so both the
+// standard stdio MCP server (host/mcp-server.js) and the codemode + hybrid
+// servers can register them without duplicating the schemas.
 //
-// Each entry is { name, description, paramShape } where paramShape is the
-// object literal of zod values passed to McpServer.tool(). Wrapping it in
-// z.object(paramShape) yields the full input schema.
+// Each entry is { name, description, paramShape, _meta? } where paramShape is
+// the object literal of zod values passed to McpServer.registerTool().
+// Wrapping it in z.object(paramShape) yields the full input schema.
+//
+// The tools shared with the official Claude in Chrome mirror its definitions;
+// host/test/parity.test.mjs holds them to the snapshot in docs/parity/ and
+// lists every deliberate difference.
 
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
@@ -26,7 +30,7 @@ export const TOOLS = [
   {
     name: "tabs_create_mcp",
     description:
-      "Creates a new empty tab in the MCP tab group. CRITICAL: You must get the context using tabs_context_mcp at least once before using other browser automation tools so you know what tabs exist.",
+      "Creates a new empty tab in the MCP tab group. CRITICAL: You must get the context using tabs_context_mcp at least once before using other browser automation tools so you know what tabs exist. Tabs you create are yours to clean up: close each one with tabs_close_mcp as soon as you no longer need it, and close any that remain before finishing your task. Leave a tab open only if the user asked to see it or wants it kept open.",
     paramShape: {}
   },
   {
@@ -41,26 +45,20 @@ export const TOOLS = [
   {
     name: "tabs_close_mcp",
     description:
-      "Close one or more tabs in the MCP tab group. The tab is actually removed from the browser — this is the only correct way to close a tab. Do NOT use navigate to 'about:blank' to 'close' a tab; that just navigates the tab to a blank page and leaves it open. Only tabs in the current MCP group can be closed; requests for tabs outside the group are skipped. If you close the last remaining tab, the MCP group window closes and you'll need tabs_context_mcp({ createIfEmpty: true }) to start a new group.",
+      "Close a tab in the MCP tab group by its ID. Use to clean up tabs you're done with. Only tabs in this session's group are closable; call tabs_context_mcp first to get valid IDs. If you close the group's last tab, Chrome auto-removes the group — the next tabs_context_mcp with createIfEmpty starts fresh.",
     paramShape: {
       tabId: z
         .number()
-        .optional()
+        .int()
         .describe(
-          "Single tab ID to close. Must be a tab in the current MCP group. Use tabs_context_mcp if you don't have a valid tab ID."
-        ),
-      tabIds: z
-        .array(z.number())
-        .optional()
-        .describe(
-          "Optional batch form: an array of tab IDs to close in one call. Use either `tabId` or `tabIds`, not both."
+          "The ID of the tab to close. Must be in this session's tab group. Get valid IDs from tabs_context_mcp."
         )
     }
   },
   {
     name: "navigate",
     description:
-      "Navigate to a URL, or go forward/back in browser history. If you don't have a valid tab ID, use tabs_context_mcp first to get available tabs.",
+      "Navigate to a URL, or go forward/back in browser history. tabId may be omitted for URL navigation when calling navigate STANDALONE (not inside browser_batch): tabs_context_mcp{createIfEmpty:true} is called for you and the first tab in the session's group is navigated — its result is appended to this call's output so you have the tab list and ids for subsequent calls. Inside browser_batch, navigate (and other tools that act on a page) requires an explicit tabId. Pass an explicit tabId when you need a specific tab or when the session's group has multiple tabs whose state you must preserve. tabId is required for url:\"back\"/\"forward\". A tab opened for you this way is yours to clean up, the same as one from tabs_create_mcp: close it with tabs_close_mcp once you no longer need it and before finishing your task, unless the user asked to see it or wants it kept open.",
     paramShape: {
       url: z
         .string()
@@ -69,8 +67,9 @@ export const TOOLS = [
         ),
       tabId: z
         .number()
+        .optional()
         .describe(
-          "Tab ID to navigate. Must be a tab in the current group. Use tabs_context_mcp first if you don't have a valid tab ID."
+          "Tab ID to navigate. Must be a tab in the current group. If omitted for URL navigation when calling navigate standalone, tabs_context_mcp{createIfEmpty:true} is called for you. Required for url:\"back\"/\"forward\" and for navigate (and other tools that act on a page) inside browser_batch."
         )
     }
   },
@@ -83,14 +82,14 @@ export const TOOLS = [
         .enum([
           "left_click",
           "right_click",
-          "double_click",
-          "triple_click",
           "type",
           "screenshot",
           "wait",
           "scroll",
           "key",
           "left_click_drag",
+          "double_click",
+          "triple_click",
           "zoom",
           "scroll_to",
           "hover"
@@ -114,10 +113,10 @@ export const TOOLS = [
       duration: z
         .number()
         .min(0)
-        .max(30)
+        .max(10)
         .optional()
         .describe(
-          "The number of seconds to wait. Required for `wait`. Maximum 30 seconds."
+          "The number of seconds to wait. Required for `wait`. Maximum 10 seconds."
         ),
       modifiers: z
         .string()
@@ -169,13 +168,21 @@ export const TOOLS = [
         .string()
         .optional()
         .describe(
-          'The text to type (for `type` action) or the key(s) to press (for `key` action). For `key` action: Provide space-separated keys (e.g., "Backspace Backspace Delete"). Supports keyboard shortcuts using the platform\'s modifier key (use "cmd" on Mac, "ctrl" on Windows/Linux, e.g., "cmd+a" or "ctrl+a" for select all).'
+          "The text to type (for `type` action) or the key(s) to press (for `key` action). For `key` action: Provide space-separated keys (e.g., \"Backspace Backspace Delete\"). Supports keyboard shortcuts using the platform's modifier key (use \"cmd\" on Mac, \"ctrl\" on Windows/Linux, e.g., \"cmd+a\" or \"ctrl+a\" for select all). Page zoom shortcuts (e.g. \"cmd+=\", \"ctrl+-\", \"cmd+0\") are not supported and will return an error - use the `zoom` action to magnify a region of the page instead."
         ),
       save_to_disk: z
         .boolean()
         .optional()
         .describe(
-          "Optional, for the `screenshot` and `zoom` actions. Set true to write the captured image to disk (under ~/.config/open-claude-in-chrome/screenshots/) and return its absolute path in the result so it can be opened or shared. Default false."
+          "For screenshot/zoom actions: save the image to disk so it can be attached to a message for the user. Returns the saved path in the tool result. Only set this when you intend to share the image — screenshots you're just looking at don't need saving. Files are written under ~/.config/open-claude-in-chrome/screenshots/."
+        ),
+      scale: z
+        .number()
+        .min(0.1)
+        .max(1)
+        .optional()
+        .describe(
+          "For `screenshot` and `zoom` only. Scale factor in [0.1, 1] for the returned image; 1 (default) uses the full image token budget, 0.5 returns an image at half the width and height (~quarter of the tokens). Coordinates are ALWAYS in the full-resolution coordinate frame (reported with every scaled screenshot), never in the scaled image's own pixels. Requires a Claude in Chrome extension version that supports scale; older extensions return the full-size image."
         )
     }
   },
@@ -220,6 +227,7 @@ export const TOOLS = [
   },
   {
     name: "get_page_text",
+    _meta: { "anthropic/maxResultSizeChars": 60000 },
     description:
       "Extract raw text content from the page, prioritizing article content. Ideal for reading articles, blog posts, or other text-heavy pages. Returns plain text without HTML formatting. If you don't have a valid tab ID, use tabs_context_mcp first to get available tabs.",
     paramShape: {
@@ -227,6 +235,12 @@ export const TOOLS = [
         .number()
         .describe(
           "Tab ID to extract text from. Must be a tab in the current group. Use tabs_context_mcp first if you don't have a valid tab ID."
+        ),
+      max_chars: z
+        .number()
+        .optional()
+        .describe(
+          "Maximum characters for output (default: 50000). Set to a higher value if your client can handle large outputs."
         )
     }
   },
@@ -292,6 +306,7 @@ export const TOOLS = [
   },
   {
     name: "javascript_tool",
+    _meta: { "anthropic/maxResultSizeChars": 60000 },
     description:
       "Execute JavaScript code in the context of the current page. The code runs in the page's context and can interact with the DOM, window object, and page variables. Returns the result of the last expression or any thrown errors. If you don't have a valid tab ID, use tabs_context_mcp first to get available tabs.",
     paramShape: {
@@ -301,7 +316,7 @@ export const TOOLS = [
       text: z
         .string()
         .describe(
-          "The JavaScript code to execute. The code will be evaluated in the page context. The result of the last expression will be returned automatically. Do NOT use 'return' statements - just write the expression you want to evaluate (e.g., 'window.myData.value' not 'return window.myData.value'). You can access and modify the DOM, call page functions, and interact with page variables."
+          "The JavaScript code to execute. Evaluated in the page context with REPL semantics: top-level `await` works, and the result of the last expression is returned automatically — write the expression you want (e.g. `window.myData.value`, or `await fetch(url).then(r=>r.json())`) rather than `return ...`. You can access and modify the DOM, call page functions, and interact with page variables."
         ),
       tabId: z
         .number()
@@ -360,7 +375,7 @@ export const TOOLS = [
         .string()
         .optional()
         .describe(
-          "Optional URL pattern to filter requests. Only requests whose URL contains this string will be returned (e.g., '/api/' to filter API calls, 'example.com' to filter by domain)."
+          "Optional URL pattern to filter requests. Only requests whose URL as listed (auth values shown as REDACTED) contains this string will be returned (e.g., '/api/' to filter API calls, 'example.com' to filter by domain)."
         ),
       limit: z
         .number()
@@ -378,8 +393,9 @@ export const TOOLS = [
   },
   {
     name: "read_page",
+    _meta: { "anthropic/maxResultSizeChars": 60000 },
     description:
-      "Get an accessibility tree representation of elements on the page. By default returns all elements including non-visible ones. Output is limited to 50000 characters by default. If the output exceeds this limit, you will receive an error asking you to specify a smaller depth or focus on a specific element using ref_id. Optionally filter for only interactive elements. If you don't have a valid tab ID, use tabs_context_mcp first to get available tabs.",
+      "Get an accessibility tree representation of elements on the page. By default returns all elements including non-visible ones. Output is limited to 50000 characters by default. If the output exceeds this limit it is truncated at a line boundary, with a note giving the full size — pass a larger max_chars, or use depth/ref_id to focus on part of the page. Optionally filter for only interactive elements. If you don't have a valid tab ID, use tabs_context_mcp first to get available tabs.",
     paramShape: {
       tabId: z
         .number()
@@ -427,59 +443,47 @@ export const TOOLS = [
     }
   },
   {
-    name: "shortcuts_list",
-    description:
-      "List all available shortcuts and workflows (shortcuts and workflows are interchangeable). Returns shortcuts with their commands, descriptions, and whether they are workflows. Use shortcuts_execute to run a shortcut or workflow.",
-    paramShape: {
-      tabId: z
-        .number()
-        .describe(
-          "Tab ID to list shortcuts from. Must be a tab in the current group. Use tabs_context_mcp first if you don't have a valid tab ID."
-        )
-    }
-  },
-  {
-    name: "shortcuts_execute",
-    description:
-      "Execute a shortcut or workflow by running it in a new sidepanel window using the current tab (shortcuts and workflows are interchangeable). Use shortcuts_list first to see available shortcuts. This starts the execution and returns immediately - it does not wait for completion.",
-    paramShape: {
-      tabId: z
-        .number()
-        .describe(
-          "Tab ID to execute the shortcut on. Must be a tab in the current group. Use tabs_context_mcp first if you don't have a valid tab ID."
-        ),
-      shortcutId: z
-        .string()
-        .optional()
-        .describe("The ID of the shortcut to execute"),
-      command: z
-        .string()
-        .optional()
-        .describe(
-          "The command name of the shortcut to execute (e.g., 'debug', 'summarize'). Do not include the leading slash."
-        )
-    }
-  },
-  {
     name: "switch_browser",
     description:
-      "Hand off browser automation to a different Chromium browser (Chrome, Brave, Edge). One browser drives at a time. Calling this releases the current browser's hold on the shared runtime for ~15s so a target browser with this extension enabled can take over automatically (no restart). Tell the user to enable the extension in the target browser first. After calling, wait a few seconds and use tabs_context_mcp to confirm which browser is now active.",
+      "Send a connection request to every Chrome browser with the extension installed and wait (up to 2 minutes) for the user to click 'Connect' in the one they want to use. The user can name the browser when they connect. Use this when the user wants to pick the browser themselves from inside Chrome rather than choosing from a list; otherwise prefer select_browser with a known deviceId.",
     paramShape: {}
   },
   {
-    name: "update_plan",
+    name: "list_connected_browsers",
     description:
-      "Present a plan to the user for approval before taking actions. The user will see the domains you intend to visit and your approach. Once approved, you can proceed with actions on the approved domains without additional permission prompts.",
+      "List all Chrome browsers (extension instances) currently connected to this account. Returns each browser's deviceId, display name, OS platform, isLocal (its OS matches this computer's, a weak hint), when known onThisComputer (it is, or recently was, running on this computer), and inUse on the browser this session's actions go to when that is settled. When the user needs to choose a browser, use this to present the choices before select_browser. You do not need to call this before using the browser: when one browser is connected, or one was already chosen for this session, browser tools just work. Only if a browser tool reports that several browsers are connected and none is selected, or the user asks to change browsers, ask with the AskUserQuestion tool: one option per connected browser, the ones on this computer first (display name as the label, deviceId in parentheses), plus a final option labeled exactly: \"Open a confirmation screen in every connected Chrome extension and let me select the right one there.\" Then call select_browser with the chosen deviceId, or switch_browser for the final option. Never pick one yourself.",
+    paramShape: {}
+  },
+  {
+    name: "select_browser",
+    description:
+      "Select a specific Chrome browser by deviceId for browser automation, without broadcasting a pairing request. Use this after list_connected_browsers when the user has chosen one from the list.",
     paramShape: {
-      domains: z
-        .array(z.string())
+      deviceId: z
+        .string()
+        .describe("The deviceId from list_connected_browsers.")
+    }
+  },
+  {
+    name: "browser_batch",
+    _meta: { "anthropic/maxResultSizeChars": 60000 },
+    description:
+      "Execute a sequence of browser tool calls in ONE round trip. Each item is {name, input} where input is exactly what you'd pass to that tool standalone. Actions execute SEQUENTIALLY (not in parallel) and stop on the first error. Use this tool extensively to quickly execute work whenever you can predict two or more steps ahead — e.g. navigate, click a field, type, press Return, screenshot. Each tool's own permission check runs per item — if an action navigates to a domain without permission, the next item's check fails and the batch stops. Screenshots and other images are returned interleaved with outputs; coordinates you write in THIS batch refer to the screenshot taken BEFORE this call. browser_batch cannot be nested.",
+    paramShape: {
+      actions: z
+        .array(
+          z.object({
+            name: z
+              .string()
+              .describe("Tool name (e.g. computer, navigate, find, tabs_create_mcp). browser_batch cannot be nested."),
+            input: z
+              .record(z.any())
+              .describe("That tool's input — same shape you'd pass when calling it directly.")
+          })
+        )
+        .min(1)
         .describe(
-          "List of domains you will visit (e.g., ['github.com', 'stackoverflow.com']). These domains will be approved for the session when the user accepts the plan."
-        ),
-      approach: z
-        .array(z.string())
-        .describe(
-          "High-level description of what you will do. Focus on outcomes and key actions, not implementation details. Be concise - aim for 3-7 items."
+          "List of tool calls to execute sequentially. Example: [{\"name\":\"computer\",\"input\":{\"action\":\"left_click\",\"coordinate\":[100,200],\"tabId\":123}},{\"name\":\"computer\",\"input\":{\"action\":\"type\",\"text\":\"hello\",\"tabId\":123}},{\"name\":\"navigate\",\"input\":{\"url\":\"https://example.com\",\"tabId\":123}}]"
         )
     }
   },
@@ -568,12 +572,12 @@ export const TOOLS = [
   {
     name: "upload_image",
     description:
-      "Upload a previously captured screenshot (from the computer tool's screenshot action) to a file input. Identify the target with `ref` from read_page or find; the target must be an <input type=\"file\"> (especially useful for hidden inputs).",
+      "Upload a screenshot you took with the computer tool's screenshot action to a file input or drag & drop target. Screenshot IDs expire a few minutes after capture, so take the screenshot of what you want to upload right before uploading. Don't reuse an ID that an upload already failed with: to retry, take a new screenshot of the same content, and retry that upload at most once (never after the user declined). This tool cannot upload user-attached images or other files; use file_upload with the file's path for those, if that tool is available. Supports two approaches: (1) ref - for targeting specific elements, especially hidden file inputs, (2) coordinate - for drag & drop to visible locations like Google Docs. Provide either ref or coordinate, not both.",
     paramShape: {
       imageId: z
         .string()
         .describe(
-          "ID of a previously captured screenshot (from the computer tool's screenshot action) or a user-uploaded image"
+          "ID of a screenshot from the computer tool's screenshot action, taken shortly before this call. IDs of user-attached images are not accepted."
         ),
       tabId: z
         .number()
@@ -582,14 +586,21 @@ export const TOOLS = [
         ),
       ref: z
         .string()
+        .optional()
         .describe(
-          'Element reference ID of the file input from read_page or find tools (e.g., "ref_1", "ref_2").'
+          "Element reference ID from read_page or find tools (e.g., \"ref_1\", \"ref_2\"). Use this for file inputs (especially hidden ones) or specific elements. Provide either ref or coordinate, not both."
         ),
       filename: z
         .string()
         .optional()
         .describe(
           'Optional filename for the uploaded file (default: "image.png")'
+        ),
+      coordinate: z
+        .array(z.number())
+        .optional()
+        .describe(
+          "Viewport coordinates [x, y] for drag & drop to a visible location. Use this for drag & drop targets like Google Docs. Provide either ref or coordinate, not both."
         )
     }
   },
@@ -623,7 +634,7 @@ export const TOOLS = [
       tabId: z
         .number()
         .describe(
-          "Tab ID where the file input is located. Must be a tab in the current group. Use tabs_context_mcp first if you don't have a valid tab ID."
+          "Tab ID where the file input is located. Use tabs_context_mcp first if you don't have a valid tab ID."
         )
     }
   }
@@ -649,7 +660,8 @@ export function toolsAsJsonSchemaList() {
   return TOOLS.map((t) => ({
     name: t.name,
     description: t.description,
-    inputSchema: toolInputJsonSchema(t)
+    inputSchema: toolInputJsonSchema(t),
+    ...(t._meta ? { _meta: t._meta } : {})
   }));
 }
 
@@ -697,6 +709,9 @@ function tsType(schema) {
     case "object": {
       const required = new Set(schema.required || []);
       const props = schema.properties || {};
+      // An open-ended object (browser_batch's actions[].input) has no fields
+      // to list.
+      if (Object.keys(props).length === 0) return "Record<string, unknown>";
       const fields = Object.entries(props).map(([k, v]) => {
         const opt = required.has(k) ? "" : "?";
         const doc = v && v.description ? `    /** ${escapeJsdoc(String(v.description).replace(/\s+/g, " "))} */\n    ` : "    ";

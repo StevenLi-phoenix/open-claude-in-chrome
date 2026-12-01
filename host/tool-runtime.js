@@ -228,22 +228,26 @@ export async function init() {
 export function coerceArgs(args) {
   if (!args || typeof args !== "object") return args;
   if (typeof args.tabId === "string") args.tabId = Number(args.tabId);
-  if (typeof args.coordinate === "string") {
-    try {
-      args.coordinate = JSON.parse(args.coordinate);
-    } catch {}
+  for (const key of ["coordinate", "start_coordinate", "region", "actions"]) {
+    if (typeof args[key] === "string") args[key] = parseJsonOr(args[key]);
   }
-  if (typeof args.start_coordinate === "string") {
-    try {
-      args.start_coordinate = JSON.parse(args.start_coordinate);
-    } catch {}
-  }
-  if (typeof args.region === "string") {
-    try {
-      args.region = JSON.parse(args.region);
-    } catch {}
+  // browser_batch carries one argument object per action, with the same quirks.
+  if (Array.isArray(args.actions)) {
+    for (const action of args.actions) {
+      if (!action || typeof action !== "object") continue;
+      if (typeof action.input === "string") action.input = parseJsonOr(action.input);
+      coerceArgs(action.input);
+    }
   }
   return args;
+}
+
+function parseJsonOr(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
 }
 
 function textResult(text) {
