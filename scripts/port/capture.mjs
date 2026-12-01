@@ -6,7 +6,7 @@
 //
 // Not ported (product, not browser control): permission manager, domain blocklist, "held tab"
 // check, telemetry, tab indicators, sidepanel, and the flag-gated sensitive-value masking.
-import { between, member, sliceFrom, rename, renameChecked, replaceExact, dropBetween, dropLines } from "./lib.mjs";
+import { between, member, sliceFrom, rename, renameChecked, replaceExact, replaceRe, dropBetween, dropLines } from "./lib.mjs";
 
 const GENERATED = (script, what) => `// ${what}
 //
@@ -26,6 +26,14 @@ function stateInit(lines) {
     return s + ";";
   });
   if (out.length !== 6) throw new Error(`state init: expected 6 lines, found ${out.length}`);
+  // The beforeunload maps are wrapped over two lines in the beautified source.
+  const all = lines.join("\n");
+  for (const name of ["Policy", "Outcome", "Waiters", "Armings"]) {
+    const g = `__cdpBeforeunload${name}ByTab`;
+    const m = all.match(new RegExp(`globalThis\\.${g} \\|\\|\\s*\\(globalThis\\.${g} = new Map\\(\\)\\)`));
+    if (!m) throw new Error(`state init: ${g} not found`);
+    out.push(m[0].replace(/\s+/g, " ") + ";");
+  }
   return out.join("\n");
 }
 
@@ -33,17 +41,30 @@ function capture(service) {
   const cls = sliceFrom(service, /^var _f = new \(class e \{$/);
   const block = (start, end) => between(cls, start, end);
   const statics1 = block(/^  static MAX_LOGS_PER_TAB = /, /^  static get keptForPress\(\)/);
-  const statics2 = block(/^  static get pressNetwork\(\)/, /^  static get beforeunloadPolicyByTab\(\)/);
+  const statics2 = block(/^  static get pressNetwork\(\)/, /^  static get recentCaptureAttempts\(\)/);
   const listener = block(/^  initializeDebuggerEventListener\(\) \{$/, /^  defaultResizeParams = /);
   const methods = block(/^  extractDomain\(e\) \{$/, /^  async screenshot\(t, n, o\) \{$/);
-  // The console and network branches of chrome.debugger.onEvent: everything between reading the
-  // tab id and the JavaScript-dialog handling (a product feature).
+  const attached = block(/^  async isDebuggerAttached\(e\) \{$/, /^  async sendCommandOnce\(/);
+  // "Leave site?" handling: the policy a navigation arms, the waiters it parks, the outcome it reads.
+  const beforeunload = block(/^  setBeforeunloadPolicy\(t, n\) \{$/, /^  async dispatchMouseEvent\(t, n\) \{$/);
   const handlerLines = sliceFrom(cls, /^  registerDebuggerEventHandlers\(\) \{$/);
-  const handler = between(handlerLines, /^ {8}const a = t\.tabId;$/, /^ {8}if \("Page\.javascriptDialogOpening" === n\) \{$/);
+  // The debugger-event handler: console and network capture, then the "Leave site?" dialog and
+  // the main-frame navigation that releases a waiting navigate.
+  let handler = between(handlerLines, /^ {8}const a = t\.tabId;$/, /^ {6}\}\),$/);
+  // Other JavaScript dialogs (alert / confirm / prompt) are tracked only for a mode that is off
+  // by default (cic_js_dialog_plain_error): cut. So is the main-frame counter that the official
+  // sendCommand retry logic reads (not ported: the repo sends its own CDP commands).
+  handler = replaceRe(handler, / else if \(\(Vg\.add\(a\), e\.actsOnJsDialogs\(\)\)\) \{\n\s+Yg\.set[^\n]*\n\s+for \(const e of Xg\)[^\n]*\n\s+this\.askPage\(a\);\n\s+\}/, "");
+  handler = replaceRe(handler, /if \(\n\s+\("Page\.javascriptDialogClosed" === n && Vg\.delete\(a\),\n\s+"Page\.frameNavigated" === n && !o\?\.frame\?\.parentId\)\n\s+\) \{\n\s+tf\(a\);\n/, 'if ("Page.frameNavigated" === n && !o?.frame?.parentId) {\n');
+  // The debugger detach handler, minus the counters kept for the official sendCommand retries
+  // and its focus-emulation bookkeeping: what is left releases a navigate waiting on a dialog.
+  let detach = between(sliceFrom(handlerLines, /__cdpDebuggerDetachHandler = /), /^ {8}const o = t\.tabId;$/, /^ {6}\}\),$/);
+  detach = dropBetween(detach, /^\s+\(e\.detachCounts\.set\(/, /^\s+const a = e\.beforeunloadWaitersByTab/);
 
   let body = [
-    statics1, statics2, listener, methods,
-    "  handleDebuggerEvent(t, n, o) {", handler, "  }"
+    statics1, statics2, listener, methods, attached, beforeunload,
+    "  handleDebuggerEvent(t, n, o) {", handler, "  }",
+    "  handleDebuggerDetach(t, n) {", detach, "  }",
   ].join("\n");
   body = renameChecked(body, { ch: "redactUrl", Eh: "redactText", He: "sleep" });
 

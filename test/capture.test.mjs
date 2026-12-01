@@ -11,7 +11,7 @@ const tabs = new Map([
 ]);
 const sent = [];
 globalThis.chrome = {
-  debugger: { onEvent: { addListener: (fn) => { listener = fn; } }, sendCommand: async () => ({}) },
+  debugger: { onEvent: { addListener: (fn) => { listener = fn; } }, onDetach: { addListener() {} }, sendCommand: async () => ({}) },
   tabs: {
     get: async (id) => { if (!tabs.has(id)) throw new Error("No tab"); return tabs.get(id); },
     query: async ({ groupId }) => [...tabs.values()].filter((t) => t.groupId === groupId),

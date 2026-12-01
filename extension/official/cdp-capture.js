@@ -13,6 +13,10 @@ globalThis.__cdpNetworkRequestsByTab || (globalThis.__cdpNetworkRequestsByTab = 
 globalThis.__cdpNetworkTrackingEnabled || (globalThis.__cdpNetworkTrackingEnabled = new Set());
 globalThis.__cdpConsoleTrackingEnabled || (globalThis.__cdpConsoleTrackingEnabled = new Set());
 (globalThis.__cdpPressNetwork ??= new Set());
+globalThis.__cdpBeforeunloadPolicyByTab || (globalThis.__cdpBeforeunloadPolicyByTab = new Map());
+globalThis.__cdpBeforeunloadOutcomeByTab || (globalThis.__cdpBeforeunloadOutcomeByTab = new Map());
+globalThis.__cdpBeforeunloadWaitersByTab || (globalThis.__cdpBeforeunloadWaitersByTab = new Map());
+globalThis.__cdpBeforeunloadArmingsByTab || (globalThis.__cdpBeforeunloadArmingsByTab = new Map());
 
 export const CdpCaptureBase = class e {
   static MAX_LOGS_PER_TAB = 1e4;
@@ -37,6 +41,18 @@ export const CdpCaptureBase = class e {
   }
   static get consoleTrackingEnabled() {
     return globalThis.__cdpConsoleTrackingEnabled;
+  }
+  static get beforeunloadPolicyByTab() {
+    return globalThis.__cdpBeforeunloadPolicyByTab;
+  }
+  static get beforeunloadOutcomeByTab() {
+    return globalThis.__cdpBeforeunloadOutcomeByTab;
+  }
+  static get beforeunloadWaitersByTab() {
+    return globalThis.__cdpBeforeunloadWaitersByTab;
+  }
+  static get beforeunloadArmingsByTab() {
+    return globalThis.__cdpBeforeunloadArmingsByTab;
   }
   initializeDebuggerEventListener() {
     e.debuggerListenerRegistered ||
@@ -122,6 +138,52 @@ export const CdpCaptureBase = class e {
   }
   isNetworkTrackingEnabled(t) {
     return e.networkTrackingEnabled.has(t);
+  }
+  async isDebuggerAttached(e) {
+    return new Promise((t) => {
+      chrome.debugger.getTargets((n) => {
+        t(n.find((t) => t.tabId === e)?.attached ?? !1);
+      });
+    });
+  }
+  setBeforeunloadPolicy(t, n) {
+    const o = {};
+    (e.beforeunloadArmingsByTab.set(t, o),
+      e.beforeunloadPolicyByTab.set(t, n),
+      e.beforeunloadOutcomeByTab.delete(t));
+    const a = e.beforeunloadWaitersByTab.get(t);
+    return (a && (e.beforeunloadWaitersByTab.delete(t), a()), o);
+  }
+  isBeforeunloadDismissed(t) {
+    return "dismissed" === e.beforeunloadOutcomeByTab.get(t)?.action;
+  }
+  holdsBeforeunloadPolicy(t, n) {
+    return e.beforeunloadArmingsByTab.get(t) === n;
+  }
+  waitForBeforeunloadResolution(t, n, o = Promise.resolve()) {
+    return "dismissed" === e.beforeunloadOutcomeByTab.get(t)?.action
+      ? Promise.resolve()
+      : new Promise((a) => {
+          let r,
+            i = !1;
+          const s = () => {
+            i || ((i = !0), clearTimeout(r), e.beforeunloadWaitersByTab.delete(t), a());
+          };
+          e.beforeunloadWaitersByTab.set(t, s);
+          const c = () => {
+            i || (r = setTimeout(s, n));
+          };
+          o.then(c, c);
+        });
+  }
+  consumeBeforeunloadOutcome(t) {
+    const n = e.beforeunloadOutcomeByTab.get(t);
+    return (
+      n && e.beforeunloadOutcomeByTab.delete(t),
+      e.beforeunloadPolicyByTab.delete(t),
+      e.beforeunloadArmingsByTab.delete(t),
+      n
+    );
   }
   handleDebuggerEvent(t, n, o) {
         const a = t.tabId;
@@ -218,5 +280,41 @@ export const CdpCaptureBase = class e {
               })(o));
           }
         }
+        if ("Page.javascriptDialogOpening" === n) {
+          const t = o?.type;
+          if ("beforeunload" === t) {
+            const t = "accept" === (e.beforeunloadPolicyByTab.get(a) ?? "dismiss");
+            if (
+              (e.beforeunloadPolicyByTab.delete(a),
+              e.beforeunloadOutcomeByTab.set(a, {
+                action: t ? "accepted" : "dismissed",
+                url: o?.url || "",
+                timestamp: Date.now(),
+              }),
+              !t)
+            ) {
+              const t = e.beforeunloadWaitersByTab.get(a);
+              t && (e.beforeunloadWaitersByTab.delete(a), t());
+            }
+            chrome.debugger.sendCommand(
+              { tabId: a },
+              "Page.handleJavaScriptDialog",
+              { accept: t },
+              () => {
+                chrome.runtime.lastError;
+              },
+            );
+          }
+        }
+        if ("Page.frameNavigated" === n && !o?.frame?.parentId) {
+          const t = e.beforeunloadWaitersByTab.get(a);
+          t && (e.beforeunloadWaitersByTab.delete(a), t());
+        }
+  }
+  handleDebuggerDetach(t, n) {
+        const o = t.tabId;
+        if (void 0 === o) return;
+        const a = e.beforeunloadWaitersByTab.get(o);
+        a && (e.beforeunloadWaitersByTab.delete(o), a());
   }
 };

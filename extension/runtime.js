@@ -14,6 +14,8 @@ export const executeScript = (details) => chrome.scripting.executeScript(details
 export const host = {
   // async (tabId, method, params) => result       attach-on-demand CDP command
   cdp: null,
+  // async (tabId) => void                         attach the debugger to the tab if it is not yet
+  ensureAttached: null,
   // async (tabId) => boolean                      is the tab in the MCP tab group
   isInGroup: null,
   // async () => number[]                          tab ids of the MCP tab group

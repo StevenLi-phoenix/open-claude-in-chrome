@@ -15,9 +15,19 @@ class CdpCapture extends CdpCaptureBase {
     return host.cdp(tabId, method, params);
   }
 
+  // The official attach ends with Page.enable: it is what makes Chrome report the page's
+  // "Leave site?" dialog to the extension.
+  async attachDebugger(tabId) {
+    await host.ensureAttached(tabId);
+    await host.cdp(tabId, "Page.enable");
+  }
+
   registerDebuggerEventHandlers() {
     chrome.debugger.onEvent.addListener((source, method, params) =>
       this.handleDebuggerEvent(source, method, params),
+    );
+    chrome.debugger.onDetach.addListener((source, reason) =>
+      this.handleDebuggerDetach(source, reason),
     );
   }
 
