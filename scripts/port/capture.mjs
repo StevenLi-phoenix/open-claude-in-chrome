@@ -135,8 +135,11 @@ function security(service, shared) {
   eu = dropLines(eu, "const r = await qc(e);", "if (r) return r;");
   eu = dropBetween(eu, /^ {2}if \(\(await du\(i\.url\)\)/, /^ {2}return null;$/);
   const text = renameChecked(`${fu}\n${eu}`, { fu: "hostnameOf", Eu: "securityCheck" });
-  return `${GENERATED("capture.mjs", "The check every data-returning tool runs before it answers: did the tab stay on the same site?")}${text}
-export { securityCheck };
+  // Which pages a script cannot be run on (chrome:// and chrome-extension://).
+  const wh = renameChecked(between(service, /^var Gh = new Set\(/, /^function Hh\(e\) \{$/), { Gh: "BROWSER_PROTOCOLS", Wh: "browserProtocol" });
+  return `${GENERATED("capture.mjs", "The checks every data-returning tool runs: did the tab stay on the same site, and is it a page a script can run on?")}${text}
+${wh}
+export { securityCheck, browserProtocol };
 `;
 }
 

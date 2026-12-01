@@ -11,8 +11,8 @@ class CdpCapture extends CdpCaptureBase {
     this.initializeDebuggerEventListener();
   }
 
-  sendCommand(tabId, method, params) {
-    return host.cdp(tabId, method, params);
+  sendCommand(tabId, method, params, timeoutMs) {
+    return host.cdp(tabId, method, params, timeoutMs);
   }
 
   // The official attach ends with Page.enable: it is what makes Chrome report the page's

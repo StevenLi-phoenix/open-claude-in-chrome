@@ -6,21 +6,11 @@
 
 import { redactUrl } from "./redact.js";
 import { errorCodeOf, inputInvalid } from "./errors.js";
+import { browserProtocol } from "./security-check.js";
 import { cdpCapture } from "../cdp-capture.js";
 import { tabManager } from "../tab-manager.js";
 import { sleep } from "../runtime.js";
 
-var BROWSER_PROTOCOLS = new Set(["chrome:", "chrome-extension:"]);
-function browserProtocol(e) {
-  if (!e) return;
-  let t;
-  try {
-    t = new URL(e).protocol;
-  } catch {
-    return;
-  }
-  return BROWSER_PROTOCOLS.has(t) ? t : void 0;
-}
 function sameDestination(e, t) {
   try {
     const { href: n } = new URL(t);

@@ -9,6 +9,7 @@ import { runOfficialTool } from "./tool-adapter.js";
 import { read_console_messages as officialReadConsoleMessages, read_network_requests as officialReadNetworkRequests } from "./official/console-network.js";
 import { read_page as officialReadPage, get_page_text as officialGetPageText, form_input as officialFormInput } from "./official/page-tools.js";
 import { find as officialFind } from "./official/find.js";
+import { javascript_tool as officialJavascriptTool } from "./official/javascript-tool.js";
 import { navigate as officialNavigate, resize_window as officialResizeWindow } from "./official/navigate.js";
 import { tabs_context_mcp as officialTabsContext, tabs_create_mcp as officialTabsCreate, tabs_close_mcp as officialTabsClose } from "./official/tabs.js";
 
@@ -427,13 +428,13 @@ function withTimeout(promise, ms, label) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-async function cdp(tabId, method, params = {}) {
+async function cdp(tabId, method, params = {}, timeoutMs = CDP_TIMEOUT_MS) {
   await ensureAttached(tabId);
   const t0 = Date.now();
   try {
     const out = await withTimeout(
       chrome.debugger.sendCommand({ tabId }, method, params),
-      CDP_TIMEOUT_MS,
+      timeoutMs,
       `CDP ${method}`
     );
     dbg("cdp", `${method}${cdpDetail(method, params)}`, { tab: tabId, ms: Date.now() - t0 });
@@ -1564,39 +1565,7 @@ const toolHandlers = {
   },
 
   async javascript_tool(args) {
-    const { text, tabId } = args;
-    const tIn = Date.now();
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
-
-    await ensureAttached(tabId);
-    try {
-      const tEval = Date.now();
-      const result = await cdp(tabId, "Runtime.evaluate", {
-        expression: text,
-        returnByValue: true,
-        awaitPromise: true,
-      });
-      // preMs = group check + debugger attach; evalMs = the evaluate alone.
-      // The split is the whole point: it separates "the renderer serviced the
-      // task late" from every other stage of the pipe.
-      recordTiming({ t: tIn, tool: "javascript_tool", tab: tabId,
-                     preMs: tEval - tIn, evalMs: Date.now() - tEval,
-                     bytes: (text || "").length });
-
-      if (result.exceptionDetails) {
-        return {
-          content: [{ type: "text", text: `Error: ${result.exceptionDetails.text || JSON.stringify(result.exceptionDetails)}` }],
-        };
-      }
-
-      const val = result.result;
-      if (val.type === "undefined") return { content: [{ type: "text", text: "undefined" }] };
-      return {
-        content: [{ type: "text", text: val.value !== undefined ? JSON.stringify(val.value) : val.description || String(val) }],
-      };
-    } catch (e) {
-      return { content: [{ type: "text", text: `Error: ${e.message}` }] };
-    }
+    return runOfficialTool(officialJavascriptTool, args);
   },
 
   // Read the per-call timing ring (live + storage.session backlog from before

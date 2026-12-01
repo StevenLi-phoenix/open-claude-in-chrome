@@ -13,6 +13,7 @@ import * as redact from "./redact.mjs";
 import * as capture from "./capture.mjs";
 import * as tabs from "./tabs.mjs";
 import * as navigate from "./navigate.mjs";
+import * as javascript from "./javascript.mjs";
 import * as page from "./page.mjs";
 import { readFileSync } from "node:fs";
 
@@ -21,7 +22,7 @@ if (!dir) { console.error("usage: node scripts/port/all.mjs <dir> [outDir]"); pr
 const official = { service: loadOfficial(join(resolve(dir), "service.js")), shared: loadOfficial(join(resolve(dir), "shared.js")), constants: loadOfficial(join(resolve(dir), "constants.js")), a11y: readFileSync(join(resolve(dir), "accessibility-tree.js"), "utf8") };
 
 mkdirSync(out, { recursive: true });
-for (const mod of [redact, capture, tabs, navigate, page]) {
+for (const mod of [redact, capture, tabs, navigate, javascript, page]) {
   for (const [name, text] of Object.entries(mod.port(official))) {
     writeFileSync(join(out, name), text);
     console.log(`wrote ${join(out, name)} (${text.split("\n").length} lines)`);

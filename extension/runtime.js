@@ -12,7 +12,7 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const executeScript = (details) => chrome.scripting.executeScript(details);
 
 export const host = {
-  // async (tabId, method, params) => result       attach-on-demand CDP command
+  // async (tabId, method, params, timeoutMs?) => result   attach-on-demand CDP command
   cdp: null,
   // async (tabId) => void                         attach the debugger to the tab if it is not yet
   ensureAttached: null,

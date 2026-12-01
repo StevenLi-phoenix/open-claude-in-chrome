@@ -95,19 +95,19 @@ function navigate(service) {
 }
 
 export function port({ service }) {
-  const gh = between(service, /^var Gh = new Set\(/, /^function Hh\(e\) \{$/);
   // `it` is the official name of inputInvalid; renaming is not string-aware and "it" is a word,
   // so it is renamed in resize_window (where it only appears as a call) and nowhere else.
   const resize = renameChecked(asConst("resize_window", tool(service, "resize_window")), { it: "inputInvalid" });
-  const body = [gh, helpers(service), asConst("navigate", navigate(service)), resize].join("\n");
+  const body = [helpers(service), asConst("navigate", navigate(service)), resize].join("\n");
   const text = renameChecked(body, {
     _f: "cdpCapture", jm: "tabManager", ch: "redactUrl", He: "sleep", Fe: "errorCodeOf",
     $M: "sameDestination", PM: "watchArrival", OM: "navigateAndWait", RM: "arrivalMessage",
-    NM: "arrivalFlags", DM: "arrivalHasUrl", qM: "withArrival", LM: "isWebUrl", Wh: "browserProtocol", Gh: "BROWSER_PROTOCOLS",
+    NM: "arrivalFlags", DM: "arrivalHasUrl", qM: "withArrival", LM: "isWebUrl", Wh: "browserProtocol",
   });
   return {
     "navigate.js": `${GENERATED}import { redactUrl } from "./redact.js";
 import { errorCodeOf, inputInvalid } from "./errors.js";
+import { browserProtocol } from "./security-check.js";
 import { cdpCapture } from "../cdp-capture.js";
 import { tabManager } from "../tab-manager.js";
 import { sleep } from "../runtime.js";
