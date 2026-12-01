@@ -7,6 +7,8 @@ import { host } from "./runtime.js";
 import { cdpCapture } from "./cdp-capture.js";
 import { runOfficialTool } from "./tool-adapter.js";
 import { read_console_messages as officialReadConsoleMessages, read_network_requests as officialReadNetworkRequests } from "./official/console-network.js";
+import { read_page as officialReadPage, get_page_text as officialGetPageText, form_input as officialFormInput } from "./official/page-tools.js";
+import { find as officialFind } from "./official/find.js";
 import { tabs_context_mcp as officialTabsContext, tabs_create_mcp as officialTabsCreate, tabs_close_mcp as officialTabsClose } from "./official/tabs.js";
 
 // Prevent unhandled rejections from killing the service worker
@@ -1588,97 +1590,22 @@ const toolHandlers = {
     }
   },
 
+  // These four run the official tool bodies (./official/page-tools.js, ./official/find.js)
+  // over the official accessibility-tree content script.
   async read_page(args) {
-    const { tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
-
-    const resp = await sendContentMessage(tabId, {
-      type: "generateAccessibilityTree",
-      options: {
-        filter: args.filter,
-        depth: args.depth,
-        max_chars: args.max_chars,
-        ref_id: args.ref_id,
-      },
-    });
-
-    let tree = resp?.result || "Error: Could not generate accessibility tree";
-    // Append viewport dimensions so Claude knows the coordinate space
-    try {
-      await ensureAttached(tabId);
-      const vp = await cdp(tabId, "Runtime.evaluate", {
-        expression: "window.innerWidth + 'x' + window.innerHeight",
-      });
-      if (vp?.result?.value) tree += `\n\nViewport: ${vp.result.value}`;
-    } catch {}
-    return { content: [{ type: "text", text: tree }] };
+    return runOfficialTool(officialReadPage, args);
   },
 
   async get_page_text(args) {
-    const { tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
-
-    const resp = await sendContentMessage(tabId, { type: "getPageText" });
-    if (!resp?.result) return { content: [{ type: "text", text: "Error: Could not extract page text" }] };
-
-    try {
-      const data = JSON.parse(resp.result);
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Title: ${data.title}\nURL: ${data.url}\nSource: <${data.sourceTag}>\n\n${data.text}`,
-          },
-        ],
-      };
-    } catch {
-      return { content: [{ type: "text", text: resp.result }] };
-    }
+    return runOfficialTool(officialGetPageText, args);
   },
 
   async find(args) {
-    const { query, tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
-
-    const resp = await sendContentMessage(tabId, { type: "findElements", query });
-    const results = resp?.result || [];
-
-    if (results.length === 0) {
-      return { content: [{ type: "text", text: `No elements found matching "${query}"` }] };
-    }
-
-    let text = `Found ${results.length} element(s) matching "${query}":\n\n`;
-    let anyOff = false;
-    for (const r of results) {
-      text += `[${r.ref}] ${r.role} "${r.name}" at (${r.coordinates[0]}, ${r.coordinates[1]})`;
-      if (r.offViewport) {
-        anyOff = true;
-        text += ` [OFF-VIEWPORT]`;
-      }
-      text += `\n`;
-    }
-    if (anyOff) {
-      // Handing out coordinates that cannot be clicked is how a silent miss
-      // starts: the click dispatches fine and lands on the document root.
-      text +=
-        `\nNote: entries marked [OFF-VIEWPORT] are scrolled out of view. Clicking their ` +
-        `coordinates would land on the page background, not the element. Bring one into ` +
-        `view first (computer scroll_to with its ref, or scroll its container), then re-run ` +
-        `find to get fresh coordinates.\n`;
-    }
-
-    return { content: [{ type: "text", text }] };
+    return runOfficialTool(officialFind, args);
   },
 
   async form_input(args) {
-    const { ref, value, tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
-
-    const resp = await sendContentMessage(tabId, { type: "setFormValue", ref, value });
-    const result = resp?.result;
-
-    if (result?.error) return { content: [{ type: "text", text: `Error: ${result.error}` }] };
-    return { content: [{ type: "text", text: `Set ${ref} to "${value}". Result: ${JSON.stringify(result)}` }] };
+    return runOfficialTool(officialFormInput, args);
   },
 
   async javascript_tool(args) {

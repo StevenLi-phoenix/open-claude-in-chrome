@@ -7,6 +7,10 @@
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// chrome.scripting.executeScript. The official wrapper adds product bookkeeping (held-document
+// checks, indicator hand-off); the call itself is this one.
+export const executeScript = (details) => chrome.scripting.executeScript(details);
+
 export const host = {
   // async (tabId, method, params) => result       attach-on-demand CDP command
   cdp: null,

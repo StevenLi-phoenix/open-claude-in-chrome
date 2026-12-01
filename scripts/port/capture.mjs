@@ -120,8 +120,17 @@ export { securityCheck };
 }
 
 function errors(shared) {
-  const text = renameChecked(between(shared, /^var Un = class extends Error \{$/, /^function Pn\(/), { Un: "ToolError" });
-  return `${GENERATED("capture.mjs", "The error type tools throw: a machine-readable code plus the message the caller reads.")}${text.replace(/^var /, "export const ")}
+  const toolError = between(shared, /^var Un = class extends Error \{$/, /^function Pn\(/).replace(/^var /, "export const ");
+  const inputInvalid = between(shared, /^function Pn\(e\) \{$/, /^var xn = /).replace(/^function /, "export function ");
+  // The table that turns a CDP / chrome.* error message into a machine-readable code, and Kn.
+  const table = "var " + between(shared, /^ {2}jn = \[$/, /^function Kn\(e\) \{$/).trim();
+  const codeOf = between(shared, /^function Kn\(e\) \{$/, /^var Bn = /);
+  const normalize = between(shared, /^function fi\(e, t\) \{$/, /^var pi = /);
+  const text = renameChecked(
+    [toolError, inputInvalid, table, codeOf, normalize].join("\n"),
+    { Un: "ToolError", Pn: "inputInvalid", jn: "ERROR_CODES", Hn: "RPC_PREFIX", Kn: "errorCodeOf", fi: "normalizeInjectedResult" },
+  );
+  return `${GENERATED("capture.mjs", "Tool errors: the error type, its codes, and the shape a page script's answer must have.")}${text.replace("export function inputInvalid", "export function inputInvalid").replace(/^function errorCodeOf/m, "export function errorCodeOf").replace(/^function normalizeInjectedResult/m, "export function normalizeInjectedResult")}
 `;
 }
 

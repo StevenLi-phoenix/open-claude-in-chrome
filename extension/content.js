@@ -13,7 +13,9 @@
   // --- Element reference map ---
   // Persistent ref IDs stored as WeakRefs so GC still works
   let refCounter = 0;
-  const elementMap = {}; // refId -> WeakRef<Element>
+  // Shared with the official accessibility-tree script (official/accessibility-tree.js), which
+  // builds the refs read_page / find hand out; this script resolves them for the input tools.
+  const elementMap = window.__claudeElementMap || (window.__claudeElementMap = {}); // refId -> WeakRef<Element>
   const reverseMap = new WeakMap(); // Element -> refId
 
   function getOrAssignRef(el) {
