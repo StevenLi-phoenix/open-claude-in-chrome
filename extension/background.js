@@ -6,6 +6,8 @@ import * as audit from "./audit/index.js";
 import { host } from "./runtime.js";
 import { cdpCapture } from "./cdp-capture.js";
 import { runOfficialTool } from "./tool-adapter.js";
+import { batchTools } from "./batch-tools.js";
+import { browser_batch as officialBrowserBatch } from "./official/batch.js";
 import { read_console_messages as officialReadConsoleMessages, read_network_requests as officialReadNetworkRequests } from "./official/console-network.js";
 import { read_page as officialReadPage, get_page_text as officialGetPageText, form_input as officialFormInput } from "./official/page-tools.js";
 import { find as officialFind } from "./official/find.js";
@@ -1122,24 +1124,23 @@ function dbg(kind, detail, extra) {
 }
 
 // --- Tool handlers ---
+// The tools whose bodies are the official ones (./official/*.js). Each is also a batch action.
+const officialTools = {
+  tabs_context_mcp: officialTabsContext,
+  tabs_create_mcp: officialTabsCreate,
+  tabs_close_mcp: officialTabsClose,
+  navigate: officialNavigate,
+  resize_window: officialResizeWindow,
+  read_page: officialReadPage,
+  get_page_text: officialGetPageText,
+  find: officialFind,
+  form_input: officialFormInput,
+  javascript_tool: officialJavascriptTool,
+  read_console_messages: officialReadConsoleMessages,
+  read_network_requests: officialReadNetworkRequests,
+};
+
 const toolHandlers = {
-  // The three tab tools run the official tool bodies (./official/tabs.js).
-  async tabs_context_mcp(args) {
-    return runOfficialTool(officialTabsContext, args);
-  },
-
-  async tabs_create_mcp(args) {
-    return runOfficialTool(officialTabsCreate, args);
-  },
-
-  async tabs_close_mcp(args) {
-    return runOfficialTool(officialTabsClose, args);
-  },
-
-  async navigate(args) {
-    return runOfficialTool(officialNavigate, args);
-  },
-
   async computer(args) {
     const { action, tabId } = args;
     if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
@@ -1524,28 +1525,6 @@ const toolHandlers = {
     }
   },
 
-  // These four run the official tool bodies (./official/page-tools.js, ./official/find.js)
-  // over the official accessibility-tree content script.
-  async read_page(args) {
-    return runOfficialTool(officialReadPage, args);
-  },
-
-  async get_page_text(args) {
-    return runOfficialTool(officialGetPageText, args);
-  },
-
-  async find(args) {
-    return runOfficialTool(officialFind, args);
-  },
-
-  async form_input(args) {
-    return runOfficialTool(officialFormInput, args);
-  },
-
-  async javascript_tool(args) {
-    return runOfficialTool(officialJavascriptTool, args);
-  },
-
   // Read the per-call timing ring (live + storage.session backlog from before
   // any worker restart) plus a live snapshot of every group tab's scheduling-
   // relevant state. The snapshot is what turns a timing anomaly into a
@@ -1589,19 +1568,6 @@ const toolHandlers = {
       bootAt, storedBootAt, now: Date.now(), count: merged.length,
       tabs, windows, timings: merged.slice(-limit),
     }) }] };
-  },
-
-  // Both run the official tool bodies (./official/console-network.js).
-  async read_console_messages(args) {
-    return runOfficialTool(officialReadConsoleMessages, args);
-  },
-
-  async read_network_requests(args) {
-    return runOfficialTool(officialReadNetworkRequests, args);
-  },
-
-  async resize_window(args) {
-    return runOfficialTool(officialResizeWindow, args);
   },
 
   async upload_image(args) {
@@ -1750,6 +1716,13 @@ const toolHandlers = {
 
   async gif_creator(args) {
     return { content: [{ type: "text", text: "GIF recording is not yet implemented in this extension." }] };
+  },
+
+  // The official batch executor (./official/batch.js) over the tools above.
+  async browser_batch(args) {
+    return runOfficialTool(officialBrowserBatch, args, {
+      availableTools: batchTools({ official: officialTools, handlers: toolHandlers })
+    });
   },
 
   async switch_browser(args) {
@@ -1969,6 +1942,10 @@ const toolHandlers = {
     };
   },
 };
+
+for (const [name, execute] of Object.entries(officialTools)) {
+  toolHandlers[name] = (args) => runOfficialTool(execute, args);
+}
 
 // --- Tool dispatch ---
 async function handleToolRequest(id, tool, args) {

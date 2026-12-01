@@ -16,10 +16,10 @@ function toMcpBlock(block) {
   return block;
 }
 
-export async function runOfficialTool(execute, args) {
+export async function runOfficialTool(execute, args, extraCtx) {
   // The tab the "same group" check is made against: any tab already in the group.
   const ids = (await host.groupTabIds?.().catch(() => [])) ?? [];
-  const ctx = { tabId: ids.length > 0 ? ids[0] : args?.tabId };
+  const ctx = { tabId: ids.length > 0 ? ids[0] : args?.tabId, ...extraCtx };
   let result;
   try {
     result = await execute(args ?? {}, ctx);

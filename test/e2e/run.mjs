@@ -189,6 +189,22 @@ try {
   r = await call("navigate", { tabId, url: `${base}/other`, force: true });
   check(!r.isError && /Navigated to/.test(r.text), "force: true goes through", r.text);
 
+  console.log("== browser_batch ==");
+  r = await call("browser_batch", { actions: [
+    { name: "navigate", input: { tabId, url: `${base}/` } },
+    { name: "javascript_tool", input: { action: "javascript_exec", text: "document.title", tabId } },
+    { name: "computer", input: { action: "screenshot", tabId } },
+  ] });
+  check(!r.isError && /\[navigate\] Navigated to/.test(r.text) && /\[javascript_tool:javascript_exec\] OCIC E2E/.test(r.text) && /\[computer:screenshot\]/.test(r.text) && r.raw.content.some((b) => b.type === "image"), "three actions in one call, the screenshot interleaved", r.text);
+  r = await call("browser_batch", { actions: [
+    { name: "javascript_tool", input: { action: "javascript_exec", text: "throw new Error('batch-boom')", tabId } },
+    { name: "navigate", input: { tabId, url: `${base}/other` } },
+  ] });
+  check(r.isError && /actions\[0\] \(javascript_tool:javascript_exec\) failed: .*batch-boom.*0 completed, 1 remaining/s.test(r.text), "the first error stops the batch", r.text);
+  r = await call("javascript_tool", { tabId, action: "javascript_exec", text: "location.pathname" });
+  check(r.text.startsWith("/"), "the action after the error did not run", r.text);
+  check(!/other/.test(r.text.split("\n")[0]), "still on the first page", r.text);
+
   console.log("== back / tabs ==");
   r = await call("navigate", { tabId, url: "back" });
   check(!r.isError && /Navigated back/.test(r.text), "back", r.text);
