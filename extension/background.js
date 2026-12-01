@@ -284,28 +284,6 @@ async function ensureTabGroup(createIfEmpty) {
   tabGroupTabs = new Set([tab.id]);
 }
 
-function formatTabContext(tabs) {
-  const available = tabs.map((t) => ({
-    tabId: t.id,
-    title: t.title || "Untitled",
-    url: t.url || "",
-  }));
-
-  let text = `Tab Context:\n- Available tabs:\n`;
-  for (const t of available) {
-    text += `  \u2022 tabId ${t.tabId}: "${t.title}" (${t.url})\n`;
-  }
-
-  return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify({ availableTabs: available, tabGroupId }) + "\n\n" + text,
-      },
-    ],
-  };
-}
-
 async function isInGroup(tabId) {
   // Always check live state — in-memory tabGroupTabs can be stale after service worker restart
   try {
@@ -1774,14 +1752,6 @@ const toolHandlers = {
     return { content: [{ type: "text", text: "GIF recording is not yet implemented in this extension." }] };
   },
 
-  async shortcuts_list(args) {
-    return { content: [{ type: "text", text: "No shortcuts available. Shortcuts are not supported in this extension." }] };
-  },
-
-  async shortcuts_execute(args) {
-    return { content: [{ type: "text", text: "Shortcuts are not supported in this extension." }] };
-  },
-
   async switch_browser(args) {
     const current = await detectBrowser();
     // Release AFTER this reply is delivered — it goes out over the very native
@@ -1807,16 +1777,6 @@ const toolHandlers = {
           `Re-run tabs_context_mcp after a few seconds to confirm the active browser.`,
       }],
     };
-  },
-
-  async update_plan(args) {
-    const { domains, approach } = args;
-    let text = `Plan:\n\nDomains: ${domains.join(", ")}\n\nApproach:\n`;
-    for (const step of approach) {
-      text += `- ${step}\n`;
-    }
-    text += "\nPlan auto-approved (no permission restrictions in this extension).";
-    return { content: [{ type: "text", text }] };
   },
 
   async debug(args) {
