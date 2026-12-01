@@ -24,23 +24,26 @@ export function between(lines, start, end) {
   return lines.slice(from, to).join("\n");
 }
 
-/** Rename identifiers (not property names, but a spread `...name` is an identifier) by an explicit table. */
+/**
+ * The identifier `name`: not after a `.` (a property access; a spread `...name` is an identifier),
+ * and not an object key (`{ name:` / `, name:`). A ternary `? name : x` is an identifier.
+ */
+function identifier(name) {
+  const escaped = name.replace(/\$/g, "\\$");
+  return new RegExp(`(?<![\\w$])(?<!(?<!\\.\\.)\\.)${escaped}(?![\\w$])(?!(?<=[{,]\\s*${escaped})\\s*:(?!:))`, "g");
+}
+
+/** Rename identifiers (not property names) by an explicit table. */
 export function rename(text, table) {
   const names = Object.keys(table).sort((a, b) => b.length - a.length);
-  for (const from of names) {
-    const escaped = from.replace(/\$/g, "\\$");
-    const re = new RegExp(`(?<![\\w$])(?<!(?<!\\.\\.)\\.)${escaped}(?![\\w$])(?!\\s*:(?!:))`, "g");
-    text = text.replace(re, table[from]);
-  }
+  for (const from of names) text = text.replace(identifier(from), table[from]);
   return text;
 }
 
 /** Like `rename`, but a table entry that matches nothing is an error: the official build changed. */
 export function renameChecked(text, table) {
   for (const from of Object.keys(table)) {
-    const escaped = from.replace(/\$/g, "\\$");
-    if (!new RegExp(`(?<![\\w$])(?<!(?<!\\.\\.)\\.)${escaped}(?![\\w$])(?!\\s*:(?!:))`).test(text))
-      throw new Error(`rename: "${from}" does not occur; the official build changed`);
+    if (!identifier(from).test(text)) throw new Error(`rename: "${from}" does not occur; the official build changed`);
   }
   return rename(text, table);
 }

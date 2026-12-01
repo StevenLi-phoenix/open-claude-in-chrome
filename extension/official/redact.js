@@ -189,7 +189,7 @@ function redactQuery(e) {
       const t = e.indexOf("=");
       return -1 === t || /^=*$/u.test(e.slice(t + 1))
         ? looksLikeSecret(e.replace(/=+$/u, ""))
-          ? Bm
+          ? REDACTED
           : e
         : (redactPair(e.slice(0, t), e.slice(t + 1)) ?? e);
     })
@@ -206,14 +206,14 @@ function redactMatrixParams(e) {
 function redactPathSegments(e) {
   return e
     .split("/")
-    .map((e) => (looksLikeSecret(e) ? Bm : e))
+    .map((e) => (looksLikeSecret(e) ? REDACTED : e))
     .join("/");
 }
 var ah = /[\s\u0085"'<>\\`]/gu,
   rh = (e) => ("'" === e ? "%27" : encodeURIComponent(e));
 function limitOutput(e) {
   const t = e.replace(ah, rh);
-  return t.length > 2048 ? t.slice(0, 2036) + Wm : t;
+  return t.length > 2048 ? t.slice(0, 2036) + TRUNCATION_MARKER : t;
 }
 function parseUrl(e) {
   if (!1 === URL.canParse?.(e)) return null;
@@ -375,7 +375,7 @@ function redactText(e) {
       const o = n.lastIndexOf("=");
       return o < t ? n : n.slice(0, o + 1);
     })(e),
-    n = e.length > MAX_INPUT_LENGTH ? Wm : "";
+    n = e.length > MAX_INPUT_LENGTH ? TRUNCATION_MARKER : "";
   let o = "",
     a = 0,
     r = null;

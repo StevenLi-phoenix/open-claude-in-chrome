@@ -28,6 +28,13 @@ eq(redactText("GET https://api.test/me?token=abc123def failed at https://x.test/
    "GET https://api.test/me?token=REDACTED failed at https://x.test/a?b=1.", "URLs inside a message");
 eq(redactText("no urls here"), "no urls here", "plain text untouched");
 
+console.log("== a bare secret, and the length limits (branches that name the REDACTED / truncation constants) ==");
+eq(redactUrl("https://x.test/p?aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY"), "https://x.test/p?REDACTED", "a query that is only a secret");
+const longUrl = redactUrl(`https://x.test/${"a".repeat(3000)}`);
+eq(`${longUrl.length} ${longUrl.slice(-12)}`, "2048 …[truncated]", "a URL over 2048 characters is cut and marked");
+const longText = redactText("x ".repeat(9000));
+eq(`${longText.length} ${longText.slice(-12)}`, "16396 …[truncated]", "a message over 16384 characters is cut and marked");
+
 console.log("== titles ==");
 eq(redactTitle("https://x.test/?token=abcdef0123456789ABCDEF", "https://x.test/?token=abcdef0123456789ABCDEF"),
    "https://x.test/?token=REDACTED", "a title that is the URL is redacted like one");
