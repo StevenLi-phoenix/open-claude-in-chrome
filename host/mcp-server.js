@@ -38,7 +38,7 @@ await init();
 
 const server = new McpServer({
   name: "open-claude-in-chrome",
-  version: "1.1.0"
+  version: "1.2.0"
 });
 
 // Coerce stringified args (tabId, coordinate, etc.) before zod validation

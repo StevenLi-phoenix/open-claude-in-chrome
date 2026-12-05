@@ -3,6 +3,20 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0] - 2026-12-04
+
+### Added
+- `wait_for`: block until a JavaScript check on the page returns a non-empty result (or the result changes), for up to 55 minutes in one call, instead of looping `javascript_tool` every 40 seconds; also a `browser_batch` action.
+- Cancelling a tool call reaches the extension (`tool_cancel`), also when the calling session goes away, so an abandoned `wait_for` or `browser_batch` stops.
+- The MCP server sends progress notifications during a long call, which keeps Claude Code from dropping a wait after 30 silent minutes.
+- `debug` takes `kind: "wait"` for the start and outcome of each `wait_for`.
+
+### Changed
+- A request's time allowance on the bridge is 60 seconds plus the `wait_for` timeouts it contains, and the timeout error states the real figure.
+
+### Fixed
+- The end-to-end test's browser uses a mock keychain, so macOS no longer asks for the login keychain password (and the run no longer stalls on that prompt).
+
 ## [1.1.0] - 2026-12-01
 
 ### Added

@@ -147,7 +147,7 @@ async function main() {
   });
 
   const server = new Server(
-    { name: "open-claude-in-chrome-hybrid", version: "1.1.0" },
+    { name: "open-claude-in-chrome-hybrid", version: "1.2.0" },
     {
       capabilities: {
         tools: {},

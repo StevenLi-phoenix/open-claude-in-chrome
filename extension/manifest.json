@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Open Claude in Chrome",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Claude in Chrome, open source. No domain blocklist. Any Chromium browser.",
   "minimum_chrome_version": "116",
   "permissions": [
