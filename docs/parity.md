@@ -28,6 +28,7 @@ The official code is proprietary to Anthropic. Only the browser-control parts ar
 | `upload_image`, `file_upload` | this project (see below) | `extension/background.js` |
 | `gif_creator` | not implemented, replies with a stub message | `extension/background.js` |
 | `switch_browser`, `list_connected_browsers`, `select_browser` | host side | `host/` |
+| `wait_for` | this project, repeating the official `javascript_tool` (see below) | `extension/wait-for.js` |
 
 Glue that is this project's own, and small: `extension/runtime.js` (the `host` registry the official files call into), `extension/cdp-capture.js` (the CDP transport under the official capture class), `extension/tab-manager.js` (one shared MCP tab group), `extension/tool-adapter.js` (official result to MCP reply), `extension/batch-tools.js` (the tool list for `browser_batch`).
 
@@ -95,10 +96,21 @@ Flag-gated modes that the official extension ships off, kept off:
 - **`browser_batch`** items are checked against the MCP tab group before the first one runs, then run in order; the first error stops the batch and reports how many ran. Its progress callbacks, cancellation and navigation-blocked hooks are the sidepanel's and are absent. Items for `computer`, `upload_image`, `file_upload` and `gif_creator` go through this project's handlers and their reply text becomes the item's output.
 - **Recorder.** `extension/recorder/capture.js` records `el.value` as typed text without masking password fields. That is separate from tool parity and is not changed by it.
 
+## `wait_for`
+
+Not an official tool. The official `javascript_tool` stops an evaluation after 40 seconds, so a model waiting on a page (a reply in a chat, a build finishing) calls it in a loop and spends a turn on every empty round. `wait_for` runs that loop in the extension: it calls the official `javascript_tool` with the caller's code once per `interval` (default 1 s) and replies when the result is non-empty (`until: "non_empty"`: anything but `undefined`, `null`, `false`, `0`, `""`, `[]`, `{}`), when it differs from the first result (`until: "changed"`), or when `timeout` passes (default 270 s, at most 3300 s). A timeout is an ordinary reply, not an error.
+
+- Each check is a complete `javascript_tool` call, so the origin guard and the result scrubbing are the official ones. The reply is that tool's output with a first line saying how long the wait took; it has no tab context.
+- The checks are sent from the extension over CDP. A timer inside the page would be throttled in a background tab and lost on a reload.
+- An error ends the wait at once (the code throws, the tab is gone), except a check that lost its page to a navigation, which is retried up to three times in a row.
+- The bridge allows the request its `timeout` on top of the usual 60 s (`requestTimeoutMs` in `host/tool-runtime.js`), and the MCP server sends a progress notification every 20 s when the client gave a `progressToken`: Claude Code drops a stdio tool call after 30 minutes without one.
+- Cancelling is carried through: when the client cancels the call, or its session goes away, the host sends `tool_cancel` and the extension stops checking. This holds for every tool; `wait_for` and `browser_batch` are the ones that act on it.
+- It is a `browser_batch` action as well (`extension/batch-tools.js`), and the batch's request is allowed the sum of its `wait_for` timeouts.
+
 ## Tests
 
 | Test | Covers |
 |---|---|
-| `host` `npm test` | the schema snapshot (incl. `parity.test.mjs`), the MCP server and the native host |
-| `test/*.test.mjs` | each ported file over a stubbed `chrome.*` API (`capture`, `tabs`, `page`, `navigate`, `javascript`, `batch`, `redact`) and the repo's own layers (`humanize-*`, `handlers`, `audit-segments`) |
+| `host` `npm test` | the schema snapshot (incl. `parity.test.mjs`), the MCP server and the native host, and cancellation across the bridge (`cancel.test.mjs`) |
+| `test/*.test.mjs` | each ported file over a stubbed `chrome.*` API (`capture`, `tabs`, `page`, `navigate`, `javascript`, `batch`, `redact`) and the repo's own layers (`humanize-*`, `handlers`, `audit-segments`, `wait-for`) |
 | `test/e2e/run.mjs` | the whole path (MCP server, native host, extension) in an isolated Chrome for Testing with a throwaway profile |

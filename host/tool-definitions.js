@@ -13,6 +13,16 @@
 import { z } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 
+// wait_for's limits, in seconds. extension/wait-for.js enforces the same numbers (the
+// extension cannot import from here); test/wait-for.test.mjs holds the two together.
+export const WAIT_FOR_LIMITS = {
+  defaultTimeoutS: 270,
+  maxTimeoutS: 3300,
+  defaultIntervalS: 1,
+  minIntervalS: 0.2,
+  maxIntervalS: 300
+};
+
 export const TOOLS = [
   {
     name: "tabs_context_mcp",
@@ -332,6 +342,42 @@ export const TOOLS = [
     }
   },
   {
+    name: "wait_for",
+    _meta: { "anthropic/maxResultSizeChars": 60000 },
+    description:
+      "Wait for something to happen on a page: block until a JavaScript check returns a non-empty result, then return that result. Use this instead of calling javascript_tool in a loop, or sleeping, whenever you are waiting on page state: a new chat message, a job or upload finishing, an element or text appearing, the URL changing. One call can wait up to 55 minutes and costs a single turn, and it keeps working while the tab is in the background. The code runs the way javascript_tool runs it (same semantics, same result format), once per `interval`, and the call returns as soon as the result is anything other than undefined, null, false, 0, \"\", [] or {}. So write the check to return what you want to read and nothing while there is none, e.g. the array of messages newer than the last ID you handled: `[...document.querySelectorAll('li[data-id]')].filter(li => Number(li.dataset.id) > 1041).map(li => li.innerText)`. When the timeout passes first, the call still returns normally and says so; call it again to keep waiting. Also works as a browser_batch action (click, wait_for the outcome, screenshot).",
+    paramShape: {
+      tabId: z
+        .number()
+        .describe(
+          "Tab ID to watch. Must be a tab in the current group. Use tabs_context_mcp first if you don't have a valid tab ID."
+        ),
+      text: z
+        .string()
+        .describe(
+          "The JavaScript check, evaluated in the page on every check like javascript_tool's `text` (the last expression is the result, top-level `await` works). It runs many times: keep it read-only and cheap, and keep your own cursor in it (the last ID or count you already handled) so the call returns only what is new."
+        ),
+      until: z
+        .enum(["non_empty", "changed"])
+        .optional()
+        .describe(
+          "\"non_empty\" (default): return when the result is non-empty. \"changed\": return when the result differs from what the first check returned, with both values; use it with a plain reading such as `document.querySelector('#status').innerText`."
+        ),
+      timeout: z
+        .number()
+        .optional()
+        .describe(
+          `Seconds to wait before giving up. Default ${WAIT_FOR_LIMITS.defaultTimeoutS}, max ${WAIT_FOR_LIMITS.maxTimeoutS}.`
+        ),
+      interval: z
+        .number()
+        .optional()
+        .describe(
+          `Seconds between checks. Default ${WAIT_FOR_LIMITS.defaultIntervalS}. Raise it when the check makes a network request.`
+        )
+    }
+  },
+  {
     name: "read_console_messages",
     description:
       "Read browser console messages (console.log, console.error, console.warn, etc.) from a specific tab. Useful for debugging JavaScript errors, viewing application logs, or understanding what's happening in the browser console. Returns console messages from the current domain only. If you don't have a valid tab ID, use tabs_context_mcp first to get available tabs. IMPORTANT: Always provide a pattern to filter messages - without a pattern, you may get too many irrelevant messages.",
@@ -503,10 +549,10 @@ export const TOOLS = [
         .optional()
         .describe("How many of the most recent matching events to show (default 100, max 1000)."),
       kind: z
-        .enum(["tool", "cdp", "input", "hit", "port"])
+        .enum(["tool", "cdp", "input", "hit", "port", "wait"])
         .optional()
         .describe(
-          'Only this kind of event. "tool" = calls in and out with their result line; "cdp" = protocol commands and durations; "input" = dispatched mouse/cursor events with coordinates; "hit" = what a click landed on; "port" = native host connect/disconnect.'
+          'Only this kind of event. "tool" = calls in and out with their result line; "cdp" = protocol commands and durations; "input" = dispatched mouse/cursor events with coordinates; "hit" = what a click landed on; "port" = native host connect/disconnect; "wait" = a wait_for starting and how it ended.'
         ),
       filter: z
         .string()

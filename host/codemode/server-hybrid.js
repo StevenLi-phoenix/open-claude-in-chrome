@@ -27,7 +27,7 @@ import {
   SERVER_INSTRUCTIONS
 } from "./common.js";
 import { generateTsApi } from "../tool-definitions.js";
-import { onRecordingEvent } from "../tool-runtime.js";
+import { onRecordingEvent, reportProgress } from "../tool-runtime.js";
 
 const NAMESPACE = "chrome";
 
@@ -191,7 +191,7 @@ async function main() {
     tools: allTools
   }));
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: args } = request.params;
     if (name === "recording_ack") {
       // The ack round-trips to the extension via a native-host tool so the UI
@@ -246,7 +246,13 @@ async function main() {
     // sees the same content shape it would have without the proxy
     // (including image content blocks for screenshot/zoom). Works even
     // before wrangler is up.
-    return await upstream.callTool({ name, arguments: args ?? {} });
+    // extra.signal carries the client's cancellation; progress keeps a long wait_for alive.
+    const stopProgress = reportProgress(name, extra);
+    try {
+      return await upstream.callTool({ name, arguments: args ?? {}, signal: extra?.signal });
+    } finally {
+      stopProgress();
+    }
   });
 
   // Connect MCP stdio NOW. The 18 passthrough tools work immediately;

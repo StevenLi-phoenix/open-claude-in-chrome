@@ -85,6 +85,9 @@ fs.writeFileSync(path.join(nmDir, "com.anthropic.open_claude_in_chrome.json"), J
 
 const chrome = spawn(CHROME, [
   `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=0",
+  // Never the login keychain: without these macOS asks the person at the machine for their
+  // keychain password ("Chromium Safe Storage"), and the browser stalls until they answer.
+  "--use-mock-keychain", "--password-store=basic",
   `--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`,
   ...(process.env.OCIC_E2E_HEADFUL ? [] : ["--headless=new"]), "about:blank",
 ], { stdio: "ignore" });
@@ -204,6 +207,54 @@ try {
   r = await call("javascript_tool", { tabId, action: "javascript_exec", text: "location.pathname" });
   check(r.text.startsWith("/"), "the action after the error did not run", r.text);
   check(!/other/.test(r.text.split("\n")[0]), "still on the first page", r.text);
+
+  console.log("== wait_for ==");
+  const js = (code) => call("javascript_tool", { tabId, action: "javascript_exec", text: code });
+  await js(`document.body.insertAdjacentHTML("beforeend", '<ul id="chat"><li data-id="1">old</li></ul><p id="status">Building</p>');
+    setTimeout(() => document.getElementById("chat").insertAdjacentHTML("beforeend", '<li data-id="2">hello from e2e</li>'), 2500); "armed"`);
+  const newMessages = `[...document.querySelectorAll("#chat li")].filter((li) => Number(li.dataset.id) > 1).map((li) => li.textContent)`;
+  let started = Date.now();
+  r = await call("wait_for", { tabId, text: newMessages, interval: 0.25 });
+  check(!r.isError && /^Returned after \d+ s:\n/.test(r.text) && r.text.includes("hello from e2e") && !r.text.includes("old") && Date.now() - started >= 2000,
+    "returns the new message once it is on the page, not before", `${Date.now() - started} ms: ${r.text}`);
+  check(!r.text.includes("Tab Context"), "the reply carries no tab context", r.text);
+  started = Date.now();
+  r = await call("wait_for", { tabId, text: `document.querySelector("#never")`, timeout: 2 });
+  check(!r.isError && r.text.startsWith("Timed out after 2 s: the result was still empty (null)"), "a timeout is reported, and is not an error", r.text);
+  await js(`setTimeout(() => { document.getElementById("status").textContent = "Done"; }, 1500); "armed"`);
+  r = await call("wait_for", { tabId, text: `document.getElementById("status").textContent`, until: "changed" });
+  check(!r.isError && /^Changed after \d+ s\.\nBefore: Building\nNow:\nDone/.test(r.text), "until: changed returns both values", r.text);
+  r = await call("wait_for", { tabId, text: "nope.nope" });
+  check(r.isError && /nope is not defined/.test(r.text) && /nothing was waited for/.test(r.text), "code that throws ends the wait at once", r.text);
+  r = await call("browser_batch", { actions: [
+    { name: "javascript_tool", input: { action: "javascript_exec", tabId, text: `setTimeout(() => { document.getElementById("out").textContent = "order placed"; }, 1200); "armed"` } },
+    { name: "wait_for", input: { tabId, text: `document.getElementById("out").textContent === "order placed" && "seen"` } },
+    { name: "javascript_tool", input: { action: "javascript_exec", tabId, text: `document.getElementById("out").textContent` } },
+  ] });
+  check(!r.isError && /\[wait_for\] Returned after \d+ s:\nseen/.test(r.text) && /\[javascript_tool:javascript_exec\] order placed/.test(r.text), "as a browser_batch action, between two others", r.text);
+
+  // The caller gives up (the user presses Esc): the extension has to stop checking the page.
+  const giveUp = new AbortController();
+  const abandoned = client.callTool({ name: "wait_for", arguments: { tabId, text: "window.__never", timeout: 300 } }, undefined, { signal: giveUp.signal, timeout: 400000 }).catch((e) => e);
+  await sleep(1500);
+  giveUp.abort();
+  await abandoned;
+  await sleep(1000);
+  r = await call("debug", { kind: "wait", limit: 3 });
+  check(/cancelled after \d+ s/.test(r.text.split("\n").filter((l) => /wait/.test(l)).at(-1) ?? ""), "a cancelled call stops the checks in the extension", r.text);
+
+  // What the tool is for: a wait that outlasts javascript_tool's 40 s and the bridge's 60 s.
+  if (process.env.OCIC_E2E_SKIP_LONG) {
+    console.log("  SKIP the 65 s wait (OCIC_E2E_SKIP_LONG)");
+  } else {
+    await js(`setTimeout(() => { window.__late = "arrived late"; }, 65000); "armed"`);
+    let progress = 0;
+    started = Date.now();
+    const long = await client.callTool({ name: "wait_for", arguments: { tabId, text: "window.__late", timeout: 120 } }, undefined, { timeout: 150000, onprogress: () => progress++ });
+    const took = Date.now() - started;
+    check(!long.isError && /^Returned after 1 min \d+ s:\narrived late/.test(text(long)) && took >= 64000 && took < 80000, "one call waits 65 s for its result", `${took} ms: ${text(long)}`);
+    check(progress >= 2, "and reports progress meanwhile, so the client keeps waiting", `${progress} progress notifications`);
+  }
 
   console.log("== back / tabs ==");
   r = await call("navigate", { tabId, url: "back" });

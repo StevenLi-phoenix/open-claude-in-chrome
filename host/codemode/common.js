@@ -47,7 +47,7 @@ export async function connectUpstream() {
   const tools = toolsAsJsonSchemaList();
   log(`runtime ready with ${tools.length} tools`);
   const client = {
-    callTool: ({ name, arguments: args }) => runtimeCallTool(name, args),
+    callTool: ({ name, arguments: args, signal }) => runtimeCallTool(name, args, { signal }),
     close: () => runtimeShutdown()
   };
   return { client, tools };

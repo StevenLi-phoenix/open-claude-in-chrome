@@ -12,7 +12,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
-import { init, callTool, shutdown, coerceArgs } from "./tool-runtime.js";
+import { init, callTool, shutdown, coerceArgs, reportProgress } from "./tool-runtime.js";
 import { TOOLS } from "./tool-definitions.js";
 import { watchParent } from "./parent-watch.js";
 
@@ -64,7 +64,15 @@ for (const t of TOOLS) {
       inputSchema: t.paramShape,
       ...(t._meta ? { _meta: t._meta } : {})
     },
-    async (args) => callTool(t.name, args)
+    async (args, extra) => {
+      // extra.signal aborts when the client cancels the call (the user interrupts).
+      const stopProgress = reportProgress(t.name, extra);
+      try {
+        return await callTool(t.name, args, { signal: extra?.signal });
+      } finally {
+        stopProgress();
+      }
+    }
   );
 }
 

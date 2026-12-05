@@ -62,9 +62,13 @@ Execute these steps in order:
 31. Call `browser_batch` with a first action that fails (for example `javascript_tool` with text `"throw new Error('x')"`) and a second `navigate` action. The reply should name `actions[0]` as the failure, and the second action must not run.
 32. Call `upload_image` on TAB_1 with the imageId from your first screenshot (step 6), using ref from step 9.
 
+## Waiting
+33. Call `javascript_tool` on TAB_1 with action `"javascript_exec"` and text `"setTimeout(() => { window.__arrived = 'it arrived'; }, 50000); 'armed'"`, then call `wait_for` on TAB_1 with text `"window.__arrived"` and timeout `90`. The single call should return `it arrived` after about 50 seconds (longer than one `javascript_tool` call can run).
+34. Call `wait_for` on TAB_1 with text `"document.querySelector('#does-not-exist')"` and timeout `3`. The reply should say it timed out, without being an error.
+
 ## Validation
 
-Now produce a final report. List every one of the 16 tools below and whether you successfully called it during this test. Use this exact format:
+Now produce a final report. List every one of the 17 tools below and whether you successfully called it during this test. Use this exact format:
 
 ```
 INTEGRATION TEST RESULTS
@@ -85,6 +89,7 @@ INTEGRATION TEST RESULTS
 14. switch_browser           : [PASS/FAIL] — step(s) used
 15. browser_batch            : [PASS/FAIL] — step(s) used
 16. upload_image             : [PASS/FAIL] — step(s) used
+17. wait_for                 : [PASS/FAIL] — step(s) used
 
 Computer actions exercised:
 - screenshot: [PASS/FAIL]
@@ -101,7 +106,7 @@ Computer actions exercised:
 - left_click_drag: [PASS/FAIL]
 - zoom: [PASS/FAIL]
 
-OVERALL: [PASS if all 16 tools called / FAIL if any missed]
+OVERALL: [PASS if all 17 tools called / FAIL if any missed]
 ```
 
 Mark a tool as PASS only if you actually called it and received a response (even if the response was "not implemented" for stub tools). Mark it as FAIL if you skipped it or encountered an error that prevented the call.

@@ -182,6 +182,13 @@ function attachClient(socket, initialBuffer) {
           const prefixedId = `h${clientId}_${msg.id}`;
           clientRequestMap.set(prefixedId, { clientId, originalId: msg.id });
           writeNativeMessage({ ...msg, id: prefixedId });
+        } else if (msg.type === "tool_cancel" && msg.id) {
+          // The client stopped waiting for this request. Forget the route (a late
+          // reply has nowhere to go) and let the extension stop working on it.
+          const prefixedId = `h${clientId}_${msg.id}`;
+          if (clientRequestMap.delete(prefixedId)) {
+            writeNativeMessage({ type: "tool_cancel", id: prefixedId });
+          }
         }
       } catch {
         // skip malformed
@@ -196,8 +203,12 @@ function attachClient(socket, initialBuffer) {
   });
   socket.on("close", () => {
     clients.delete(clientId);
+    // Whatever this client still had in flight has lost its reader. Cancel it in
+    // the extension too: a wait_for would otherwise poll its page until timeout.
     for (const [prefixedId, info] of clientRequestMap) {
-      if (info.clientId === clientId) clientRequestMap.delete(prefixedId);
+      if (info.clientId !== clientId) continue;
+      clientRequestMap.delete(prefixedId);
+      writeNativeMessage({ type: "tool_cancel", id: prefixedId });
     }
     process.stderr.write(`MCP client ${clientId} detached (${clients.size} left)\n`);
   });

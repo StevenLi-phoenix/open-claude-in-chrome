@@ -7,6 +7,7 @@ import { host } from "./runtime.js";
 import { cdpCapture } from "./cdp-capture.js";
 import { runOfficialTool } from "./tool-adapter.js";
 import { batchTools } from "./batch-tools.js";
+import { waitFor, WAIT_FOR_SCHEMA } from "./wait-for.js";
 import { browser_batch as officialBrowserBatch } from "./official/batch.js";
 import { read_console_messages as officialReadConsoleMessages, read_network_requests as officialReadNetworkRequests } from "./official/console-network.js";
 import { read_page as officialReadPage, get_page_text as officialGetPageText, form_input as officialFormInput } from "./official/page-tools.js";
@@ -145,6 +146,14 @@ function connectNativeHost() {
       // are intentionally ignored here — only tool_request kicks work.
       if (msg.type === "tool_request" && msg.id) {
         handleToolRequest(msg.id, msg.tool, msg.args || {});
+      } else if (msg.type === "tool_cancel" && msg.id) {
+        // The caller stopped waiting (the user interrupted, or the session went away).
+        // Only a tool that takes the signal reacts; for the rest this is a no-op.
+        const running = runningRequests.get(msg.id);
+        if (running) {
+          dbg("tool", `${running.tool} cancelled by the caller`);
+          running.controller.abort();
+        }
       } else if (msg.type === "recording_saved") {
         // Reply from the native host after writing a recording bundle to disk.
         const resolve = recorder.pendingSaves.get(String(msg.recording_id));
@@ -175,6 +184,9 @@ function connectNativeHost() {
       const err = chrome.runtime.lastError;
       dbg("port", `native host disconnected`, { err: err && String(err.message).slice(0, 120) });
       nativePort = null;
+      // Every caller reached us through that host, so nobody is left to read a reply:
+      // a wait_for still polling would otherwise keep going until its timeout.
+      for (const running of runningRequests.values()) running.controller.abort();
       stopHeartbeat();
       // Retry quickly. Reconnect latency dominates per-call wall-clock when
       // the SW just slept; 250ms is the right floor — fast enough to be
@@ -1719,9 +1731,16 @@ const toolHandlers = {
   },
 
   // The official batch executor (./official/batch.js) over the tools above.
-  async browser_batch(args) {
+  async browser_batch(args, call) {
     return runOfficialTool(officialBrowserBatch, args, {
-      availableTools: batchTools({ official: officialTools, handlers: toolHandlers })
+      availableTools: batchTools({
+        official: officialTools,
+        handlers: toolHandlers,
+        extra: [{ name: "wait_for", inputSchema: WAIT_FOR_SCHEMA, execute: waitForTool }]
+      }),
+      // The caller's cancellation: stops the batch between actions and a wait_for inside it.
+      signal: call?.signal,
+      isCancelled: () => Boolean(call?.signal?.aborted)
     });
   },
 
@@ -1947,7 +1966,21 @@ for (const [name, execute] of Object.entries(officialTools)) {
   toolHandlers[name] = (args) => runOfficialTool(execute, args);
 }
 
+// wait_for (./wait-for.js) repeats the official javascript_tool until its result says the
+// wait is over. It has the official tool shape, so it is a batch action too; ctx.signal is
+// the caller's cancellation (see handleToolRequest).
+const waitForTool = (args, ctx) =>
+  waitFor(args, (jsArgs) => officialJavascriptTool(jsArgs, ctx), {
+    signal: ctx?.signal,
+    log: (line) => dbg("wait", line, { tab: args?.tabId }),
+  });
+toolHandlers.wait_for = (args, call) => runOfficialTool(waitForTool, args, { signal: call?.signal });
+
 // --- Tool dispatch ---
+// Requests in flight, by id, each with the AbortController its handler was given. A
+// `tool_cancel` from the host aborts it; so does losing the host.
+const runningRequests = new Map(); // id -> { tool, controller }
+
 async function handleToolRequest(id, tool, args) {
   // recording_ack arrives from the MCP server when Claude confirms receipt of
   // a recording_complete event. Mark it delivered so stopRecording() can
@@ -1995,9 +2028,11 @@ async function handleToolRequest(id, tool, args) {
       })
       .catch(() => {});
   }
+  const controller = new AbortController();
+  runningRequests.set(id, { tool, controller });
   try {
     const t0 = Date.now();
-    const result = await handler(args);
+    const result = await handler(args, { signal: controller.signal });
     // Record the SHAPE of the reply, not the reply. Echoing the response text
     // here would make the stream a copy of what the caller already received,
     // which is worth nothing to them; what they cannot see is how long it took
@@ -2013,6 +2048,8 @@ async function handleToolRequest(id, tool, args) {
   } catch (err) {
     dbg("tool", `${label} -> THREW`, { tab: args && args.tabId, ms: Date.now() - t0, err: String(err.message).slice(0, 160) });
     sendError(id, `${tool} failed: ${err.message}`);
+  } finally {
+    runningRequests.delete(id);
   }
 }
 

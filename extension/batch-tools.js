@@ -22,11 +22,16 @@ function fromMcp(reply) {
   };
 }
 
-export function batchTools({ official, handlers }) {
+// `extra` is for the tools this project adds that already have the official shape (wait_for):
+// complete entries, appended as they are.
+export function batchTools({ official, handlers, extra = [] }) {
   const names = [...Object.keys(official), ...OWN_TOOLS.filter((name) => handlers[name])];
-  return names.map((name) => ({
-    name,
-    inputSchema: toolSchemas[name],
-    execute: official[name] ?? (async (args) => fromMcp(await handlers[name](args))),
-  }));
+  return [
+    ...names.map((name) => ({
+      name,
+      inputSchema: toolSchemas[name],
+      execute: official[name] ?? (async (args) => fromMcp(await handlers[name](args))),
+    })),
+    ...extra,
+  ];
 }

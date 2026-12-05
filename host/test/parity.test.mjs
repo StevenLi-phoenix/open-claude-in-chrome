@@ -24,7 +24,8 @@ const EXTRA_TOOLS = [
   "get_config",
   "retranscribe_recording",
   "set_config",
-  "set_tab_focus"
+  "set_tab_focus",
+  "wait_for"
 ];
 
 // "<tool>.description" | "<tool>.<param>" (param exists on one side only) |

@@ -20,10 +20,30 @@ import net from "node:net";
 
 import { getPipePath } from "./endpoint.js";
 import { noteActivity } from "./parent-watch.js";
+import { WAIT_FOR_LIMITS } from "./tool-definitions.js";
 
 const PIPE_PATH = getPipePath();
 
 const REQUEST_TIMEOUT_MS = 60_000;
+
+// wait_for blocks on purpose, for as long as its `timeout` says, so its request gets that
+// long on top of the ordinary allowance. A browser_batch gets the sum over the wait_for
+// actions in it.
+function waitForSeconds(args) {
+  const n = Number(args?.timeout);
+  const { defaultTimeoutS, maxTimeoutS } = WAIT_FOR_LIMITS;
+  return Number.isFinite(n) ? Math.min(Math.max(n, 0), maxTimeoutS) : defaultTimeoutS;
+}
+export function requestTimeoutMs(tool, args) {
+  let waitS = 0;
+  if (tool === "wait_for") waitS = waitForSeconds(args);
+  if (tool === "browser_batch" && Array.isArray(args?.actions)) {
+    for (const action of args.actions) {
+      if (action?.name === "wait_for") waitS += waitForSeconds(action.input);
+    }
+  }
+  return REQUEST_TIMEOUT_MS + waitS * 1000;
+}
 // The host dies and respawns whenever Chrome recycles the service worker, and
 // background.js reconnects 250ms later. A call landing in that window should
 // wait for the bridge to come back rather than fail.
@@ -97,8 +117,9 @@ function handleMessage(msg) {
     return;
   }
   if (msg.id && pendingRequests.has(msg.id)) {
-    const { resolve, reject, timer } = pendingRequests.get(msg.id);
+    const { resolve, reject, timer, release } = pendingRequests.get(msg.id);
     clearTimeout(timer);
+    release?.();
     pendingRequests.delete(msg.id);
     if (msg.type === "tool_error") {
       reject(new Error(msg.error || "Tool execution failed"));
@@ -166,20 +187,45 @@ function failPending() {
   if (pendingRequests.size === 0) return;
   for (const [, entry] of pendingRequests) {
     clearTimeout(entry.timer);
+    entry.release?.();
     entry.reject(new Error(entry.sent ? HOST_DROPPED_ERROR : NO_BRIDGE_ERROR));
   }
   pendingRequests.clear();
 }
 
-function sendToExtension(tool, args) {
+function sendToExtension(tool, args, { signal } = {}) {
   return new Promise((resolve, reject) => {
     const id = String(++requestIdCounter);
-    const timer = setTimeout(() => {
+    const timeoutMs = requestTimeoutMs(tool, args);
+    // Stop waiting for a request, and tell the extension so: a wait_for left alone would
+    // keep checking the page until its own timeout with nobody to read the answer.
+    const abandon = (error) => {
+      const entry = pendingRequests.get(id);
+      if (!entry) return;
+      clearTimeout(entry.timer);
       pendingRequests.delete(id);
-      reject(new Error("Tool request timed out after 60s"));
-    }, REQUEST_TIMEOUT_MS);
-    const entry = { resolve, reject, timer, sent: false };
+      entry.release();
+      if (entry.sent && linkIsUp()) {
+        socket.write(JSON.stringify({ id, type: "tool_cancel" }) + "\n");
+      }
+      reject(error);
+    };
+    const onAbort = () => {
+      process.stderr.write(`${tool} cancelled by the client\n`);
+      abandon(new Error(`${tool} was cancelled`));
+    };
+    const timer = setTimeout(
+      () => abandon(new Error(`Tool request timed out after ${Math.round(timeoutMs / 1000)}s`)),
+      timeoutMs
+    );
+    // `release` detaches from the caller's signal once the request is settled.
+    const release = () => signal?.removeEventListener("abort", onAbort);
+    const entry = { resolve, reject, timer, release, sent: false };
     pendingRequests.set(id, entry);
+    if (signal) {
+      if (signal.aborted) return onAbort();
+      signal.addEventListener("abort", onAbort, { once: true });
+    }
 
     const line = JSON.stringify({ id, type: "tool_request", tool, args }) + "\n";
 
@@ -200,6 +246,7 @@ function sendToExtension(tool, args) {
         return;
       }
       clearTimeout(timer);
+      release();
       pendingRequests.delete(id);
       reject(new Error(NO_BRIDGE_ERROR));
     });
@@ -260,18 +307,48 @@ function textResult(text) {
  *
  * Args are coerced (string→number/array) before the call so this is
  * safe to invoke directly with values straight off the MCP wire.
+ *
+ * `options.signal` (an AbortSignal) cancels the call: the request is dropped
+ * here and the extension is told to stop working on it.
  */
-export async function callTool(toolName, args) {
+export async function callTool(toolName, args, options = {}) {
   noteActivity();
   try {
     const coerced = coerceArgs(args ?? {});
-    const result = await sendToExtension(toolName, coerced);
+    const result = await sendToExtension(toolName, coerced, options);
     if (typeof result === "string") return textResult(result);
     if (result && result.content) return result;
     return textResult(JSON.stringify(result, null, 2));
   } catch (err) {
     return textResult(`Error: ${err.message}`);
   }
+}
+
+// A call that outlasts PROGRESS_EVERY_MS reports that it is still running, when the client
+// asked for progress (a progressToken on the request). wait_for can block for most of an
+// hour, and a client that sees neither a reply nor progress may give up on the call well
+// before that: Claude Code does after 30 minutes of silence from a stdio server.
+//
+// `extra` is what the MCP SDK hands a request handler. Returns the function that stops the
+// reports; call it when the tool call has settled.
+const PROGRESS_EVERY_MS = 20_000;
+
+export function reportProgress(tool, extra) {
+  const progressToken = extra?._meta?.progressToken;
+  if (progressToken === undefined || typeof extra.sendNotification !== "function") {
+    return () => {};
+  }
+  const startedAt = Date.now();
+  const timer = setInterval(() => {
+    const seconds = Math.round((Date.now() - startedAt) / 1000);
+    extra
+      .sendNotification({
+        method: "notifications/progress",
+        params: { progressToken, progress: seconds, message: `${tool} running for ${seconds}s` }
+      })
+      .catch(() => {});
+  }, PROGRESS_EVERY_MS);
+  return () => clearInterval(timer);
 }
 
 /**
@@ -284,8 +361,9 @@ export function shutdown() {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
-  for (const [, { reject, timer }] of pendingRequests) {
+  for (const [, { reject, timer, release }] of pendingRequests) {
     clearTimeout(timer);
+    release?.();
     reject(new Error("Server shutting down"));
   }
   pendingRequests.clear();

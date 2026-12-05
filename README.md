@@ -438,6 +438,7 @@ Every tool, its purpose, and its parity with the official Claude in Chrome exten
 | `gif_creator` | GIF recording | ✗ |
 | `switch_browser` | Hand off automation to another Chromium browser | ✗ |
 | `execute_code` | Run sandboxed JS that drives every tool via `chrome.*` | |
+| `wait_for` | Block until a JS check on the page returns something (a new message, a job finishing), for up to 55 minutes in one call | |
 | `set_tab_focus` | Surface a tab: select it, optionally raise its window | |
 | `get_config` | Read automation settings and the catalog of what they do | |
 | `set_config` | Change a setting, globally or for one tab | |

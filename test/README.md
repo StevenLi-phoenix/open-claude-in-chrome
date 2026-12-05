@@ -6,7 +6,7 @@ Plain Node, no framework, no dependencies. Run them all:
 for t in test/*.test.mjs; do node "$t" || break; done
 ```
 
-Also `cd host && npm test` (schema parity and the host) and `node test/e2e/run.mjs` (see below).
+Also `cd host && npm test` (schema parity, the host, and cancellation across the bridge) and `node test/e2e/run.mjs` (see below).
 
 | File | Covers |
 |---|---|
@@ -20,8 +20,9 @@ Also `cd host && npm test` (schema parity and the host) and `node test/e2e/run.m
 | `navigate.test.mjs` | `navigate` and `resize_window` (`extension/official/navigate.js`) over a stubbed `chrome.*` API, including the "Leave site?" dialog policy armed around a navigation. |
 | `javascript.test.mjs` | `javascript_tool` (`extension/official/javascript-tool.js`) over a stubbed `chrome.*` API and a scripted `Runtime.evaluate`. |
 | `batch.test.mjs` | `browser_batch` (`extension/official/batch.js`) and `batchTools()`: sequential run, labelled output with images interleaved, the first error stops the batch, tab-group and nesting checks. |
+| `wait-for.test.mjs` | `wait_for` (`extension/wait-for.js`): the polling loop over a fake clock (non-empty and changed results, timeout, interval, errors, retry after a navigation, cancellation), then over the official `javascript_tool` and as a `browser_batch` action; and that the host and the extension agree on its limits and parameters. |
 | `audit-segments.test.mjs` | Segment derivation of the audit timeline: returning to a tab starts a new segment. |
-| `e2e/run.mjs` | The whole path (MCP server, native host, extension) in an isolated Chrome for Testing with a throwaway profile: tabs, navigate, page tools, `javascript_tool`, console/network, `resize_window`, `computer` by ref, Leave-site, `browser_batch`, back. Needs Chrome for Testing (`OCIC_E2E_CHROME`); never touches your own Chrome. Run it with `node test/e2e/run.mjs`. |
+| `e2e/run.mjs` | The whole path (MCP server, native host, extension) in an isolated Chrome for Testing with a throwaway profile: tabs, navigate, page tools, `javascript_tool`, console/network, `resize_window`, `computer` by ref, Leave-site, `browser_batch`, `wait_for` (including one 65-second wait; `OCIC_E2E_SKIP_LONG=1` skips it), back. Needs Chrome for Testing (`OCIC_E2E_CHROME`); never touches your own Chrome. Run it with `node test/e2e/run.mjs`. |
 
 `_extract.mjs` pulls the functions under test out of `extension/background.js` by
 brace-matching. That indirection is deliberate: `background.js` is a service
